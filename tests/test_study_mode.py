@@ -366,3 +366,131 @@ def test_multiple_sequential_withdrawals(temp_storage: StudyStorage):
     counts = temp_storage.withdraw_participant("NONEXISTENT")
     assert counts["windows"] == 0
     assert counts["registry"] == 0
+
+
+def test_wellness_service_vocal_snapshot_and_insufficient_assessment(tmp_path: Path):
+    """Verifies WellnessService.get_vocal_snapshot emits all study-required scalar keys and insufficient-signal assessment."""
+    import asyncio
+    import numpy as np
+    from unittest.mock import patch
+    from parlor import db
+    from parlor.wellness import WellnessService
+
+    test_db = str(tmp_path / "ws_test.db")
+    db.init_db(test_db)
+    emitted = []
+    service = WellnessService(cycle_interval_sec=1.0, on_assessment=lambda a: emitted.append(a))
+
+    # 1. Real audio signal (210 Hz modulated syllable envelope) -> non-zero vocal snapshot
+    sr = 16000
+    t = np.linspace(0, 2.0, sr * 2, endpoint=False)
+    env = sum(np.exp(-((t - (0.2 + i * 0.3)) ** 2) / (2 * 0.05 ** 2)) for i in range(6))
+    wav = (0.35 * env * np.sin(2 * np.pi * 210.0 * t + 0.4 * np.sin(2 * np.pi * 4.0 * t))).astype(np.float32)
+
+    service.feed_audio(wav)
+    vsnap = service.get_vocal_snapshot()
+    assert vsnap["speech_detected"] is True
+    assert vsnap["f0_mean_hz"] > 180.0
+    assert vsnap["f0_delta_hz"] > 20.0
+    assert vsnap["jitter_local_pct"] > 0.0
+    assert vsnap["shimmer_local_pct"] > 0.0
+    assert vsnap["steadiness"] > 0.0
+    assert vsnap["speech_pace_relative"] > 0.0
+
+    # 2. Empty signals trigger honest insufficient-signal assessment callback
+    service.fusion_engine.clear()
+    async def _step():
+        with patch("parlor.db.DEFAULT_DB_PATH", test_db):
+            await service.step_cycle()
+
+    try:
+        running_loop = asyncio.get_running_loop()
+    except RuntimeError:
+        running_loop = None
+
+    if running_loop and running_loop.is_running():
+        import concurrent.futures
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            pool.submit(asyncio.run, _step()).result()
+    else:
+        asyncio.run(_step())
+
+    assert len(emitted) == 1
+    assert emitted[0]["tier"] == -1
+    assert emitted[0]["insufficient_signal"] is True
+    assert emitted[0]["trigger_decision"] is False
+
+
+def test_pilot_gate_pass_and_fail_modes_simulated(tmp_path: Path):
+    """SIMULATED temp fixture tests for scripts/check_pilot_gate.py thresholds."""
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+    from check_pilot_gate import evaluate_pilot_gate
+
+    study_dir = tmp_path / "sim_pilot_study"
+    storage = StudyStorage(data_dir=study_dir)
+    storage.register_participant("P01", "calibration", role="team", is_adult=True, consent_given=True)
+
+    # Healthy SIMULATED session: 120 windows across 4 steps, varied metrics, non-zero vocal during speech, 2 tiers
+    steps = ["rest", "speech", "stressor", "recovery"]
+    for i in range(120):
+        st = steps[i // 30]
+        speaking = (st == "speech") or (st == "stressor" and i % 3 == 0)
+        storage.log_observation_window({
+            "participant_code": "P01",
+            "group": "calibration",
+            "role": "team",
+            "step": st,
+            "face_detected": True,
+            "speech_detected": speaking,
+            "au04": round(0.05 + (0.01 * (i % 7)) + (0.25 if st == "stressor" else 0.0), 3),
+            "au07": round(0.04 + (0.01 * (i % 5)), 3),
+            "pose_pitch": round(-2.0 + (0.2 * (i % 9)), 2),
+            "pitch_hz": 148.0 + (i % 6) if speaking else 0.0,
+            "jitter_pct": 0.9 + (0.05 * (i % 4)) if speaking else 0.0,
+            "shimmer_pct": 2.1 + (0.1 * (i % 3)) if speaking else 0.0,
+            "steadiness": 0.85 if speaking else 0.0,
+            "speech_pace": 3.2 if speaking else 0.0,
+            "model_tier": 1 if st == "stressor" else 0,
+            "confidence": 0.88 if st == "stressor" else 0.94,
+            "insufficient_signal": False,
+            "trigger_decision": (i == 85),
+        })
+    for st in steps:
+        storage.log_ema_response({
+            "participant_code": "P01",
+            "step": st,
+            "q1_emotional_tension": 4 if st == "stressor" else 1,
+            "q2_perceived_demand": 4 if st == "stressor" else 1,
+            "q3_somatic_symptoms": 3 if st == "stressor" else 1,
+        })
+
+    passed, summary, failures = evaluate_pilot_gate(study_dir=study_dir, participant_code="P01")
+    assert passed is True, f"Expected pilot gate pass, failures={failures}"
+    assert summary["distinct_tiers"] == [0, 1]
+
+    # Now create broken SIMULATED session: all-zero vocal fields + stuck tier=0 + high duplicates
+    bad_dir = tmp_path / "sim_pilot_bad"
+    bad_storage = StudyStorage(data_dir=bad_dir)
+    for i in range(40):
+        st = steps[i // 10]
+        bad_storage.log_observation_window({
+            "participant_code": "P02",
+            "step": st,
+            "face_detected": True,
+            "speech_detected": (st == "speech"),
+            "au04": 0.1,
+            "pitch_hz": 0.0,
+            "jitter_pct": 0.0,
+            "shimmer_pct": 0.0,
+            "steadiness": 0.0,
+            "speech_pace": 0.0,
+            "model_tier": 0,
+            "confidence": 0.9,
+            "insufficient_signal": False,
+        })
+    passed_bad, _, bad_failures = evaluate_pilot_gate(study_dir=bad_dir, participant_code="P02")
+    assert passed_bad is False
+    assert any("nonzero_vocal" in f for f in bad_failures)
+    assert any("distinct_tiers" in f for f in bad_failures)
+    assert any("duplicate_consecutive_frac" in f for f in bad_failures)

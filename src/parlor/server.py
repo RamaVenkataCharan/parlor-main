@@ -324,6 +324,19 @@ async def dispatch_wellness_intervention(intervention_pkg: dict) -> None:
             print(f"[WELLNESS WS ERROR] Failed pushing intervention: {e}")
 
 
+async def dispatch_wellness_assessment(assessment_pkg: dict) -> None:
+    """Pushes per-cycle wellness tier, confidence, and trigger metadata over WebSocket."""
+    global ACTIVE_SESSION_WS
+    if ACTIVE_SESSION_WS is not None:
+        try:
+            await send_json(ACTIVE_SESSION_WS, {
+                "type": "wellness_assessment",
+                "assessment": assessment_pkg
+            })
+        except Exception as e:
+            print(f"[WELLNESS WS ERROR] Failed pushing assessment: {e}")
+
+
 def load_models():
     global tts_backend, detector, STARTUP_ERROR
     try:
@@ -349,7 +362,8 @@ async def lifespan(app):
     try:
         wellness_service = WellnessService(
             cycle_interval_sec=8.0,
-            on_intervention=dispatch_wellness_intervention
+            on_intervention=dispatch_wellness_intervention,
+            on_assessment=dispatch_wellness_assessment
         )
         wellness_service.start()
     except Exception as e:
@@ -1014,6 +1028,8 @@ async def _run_session(ws: WebSocket):
             if msg.get("type") == "set_study_mode":
                 study_active = bool(msg.get("enabled", False))
                 blinded = bool(msg.get("blinded", False))
+                if study_active and wellness_service:
+                    wellness_service.set_voice_active(False)
                 print(f"[STUDY MODE] Study mode {'ACTIVE' if study_active else 'OFF'}, Blinded={blinded}")
                 await send_json(ws, {"type": "study_mode_changed", "enabled": study_active, "blinded": blinded})
                 continue
@@ -1050,6 +1066,23 @@ async def _run_session(ws: WebSocket):
                     should_fire, category, meta = wellness_service.trigger_manager.evaluate(slm_input)
                     if is_sim:
                         meta["simulated"] = True
+                    tier_int = WellnessService._parse_tier(slm_input.get("stress_level", "Low (Tier 0)"))
+                    assessment_pkg = {
+                        "timestamp": time.time(),
+                        "tier": tier_int,
+                        "stress_level": slm_input.get("stress_level", "Low (Tier 0)"),
+                        "confidence_score": float(slm_input.get("confidence_score", 0.0)),
+                        "primary_drivers": slm_input.get("primary_drivers", []),
+                        "explainable_reasoning": slm_input.get("explainable_reasoning", ""),
+                        "ambiguity_note": slm_input.get("ambiguity_note"),
+                        "insufficient_signal": tier_int < 0,
+                        "trigger_decision": bool(should_fire),
+                        "intervention_category": category,
+                        "is_simulated": is_sim,
+                        "meta": meta,
+                    }
+                    wellness_service._latest_assessment = assessment_pkg
+                    await dispatch_wellness_assessment(assessment_pkg)
                     intervention_pkg = None
                     if should_fire:
                         intervention_pkg = wellness_service.intervention_generator.generate(category, slm_input)

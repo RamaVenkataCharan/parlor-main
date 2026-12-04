@@ -346,7 +346,32 @@ let lastFaceUpdateTimestamp = 0;
 const METRICS_THROTTLE_INTERVAL = 250; // 4 Hz update budget
 
 function updateFaceMetrics(face, simulated = false) {
-  window.currentFaceSnapshot = face || { face_detected: false };
+  const stampedFace = Object.assign({ _receivedAt: Date.now() }, face || { face_detected: false });
+  window.currentFaceSnapshot = stampedFace;
+
+  if (!simulated && typeof studySessionState !== 'undefined' && studySessionState.stage === 'quality') {
+    const modal = document.getElementById('studyModal');
+    if (modal && !modal.hidden) {
+      studySessionState.qaFaceSamples++;
+      if (face && face.face_detected) {
+        studySessionState.qaFaceDetectedCount++;
+        studySessionState.qaAuSamples++;
+        const a04 = Number(face.au04_brow_furrow) || 0;
+        const a07 = Number(face.au07_lid_tightener) || 0;
+        const a15 = Number(face.au15_lip_depressor) || 0;
+        const a20 = Number(face.au20_lip_stretcher) || 0;
+        studySessionState.qaAu04Max = Math.max(studySessionState.qaAu04Max, a04);
+        studySessionState.qaAu04Min = Math.min(studySessionState.qaAu04Min, a04);
+        studySessionState.qaAu07Max = Math.max(studySessionState.qaAu07Max, a07);
+        studySessionState.qaAu07Min = Math.min(studySessionState.qaAu07Min, a07);
+        studySessionState.qaAu15Max = Math.max(studySessionState.qaAu15Max, a15);
+        studySessionState.qaAu15Min = Math.min(studySessionState.qaAu15Min, a15);
+        studySessionState.qaAu20Max = Math.max(studySessionState.qaAu20Max, a20);
+        studySessionState.qaAu20Min = Math.min(studySessionState.qaAu20Min, a20);
+      }
+    }
+  }
+
   if (!face || !face.face_detected) {
     clearFaceMetrics();
     lastFaceSnapshotAt = Date.now();
@@ -449,7 +474,19 @@ let lastVocalUpdateTimestamp = 0;
 
 function updateVocalMetrics(vocal, simulated = false) {
   if (!vocal) return;
-  window.currentVocalSnapshot = vocal;
+  const stampedVocal = Object.assign({ _receivedAt: Date.now() }, vocal);
+  window.currentVocalSnapshot = stampedVocal;
+
+  if (!simulated && typeof studySessionState !== 'undefined' && studySessionState.stage === 'quality') {
+    const modal = document.getElementById('studyModal');
+    if (modal && !modal.hidden) {
+      studySessionState.qaSpeechSamples++;
+      if (vocal.speech_detected) {
+        studySessionState.qaSpeechDetectedCount++;
+      }
+    }
+  }
+
   const isSim = Boolean(simulated || demoModeActive);
   document.querySelectorAll('.demo-tag').forEach(tag => tag.hidden = !isSim);
 
@@ -1168,6 +1205,15 @@ function connect() {
       if (!demoModeActive) updateVocalMetrics(msg.vocal || {});
       return;
     }
+    if (msg.type === 'wellness_assessment' && msg.assessment) {
+      if (!demoModeActive && !msg.assessment.is_simulated) {
+        window.latestWellnessState = Object.assign({ _receivedAt: Date.now() }, msg.assessment);
+        if (msg.assessment.trigger_decision) {
+          studyPendingTriggerLatch = true;
+        }
+      }
+      return;
+    }
     if (msg.type === 'intervention_triggered') {
       showInterventionCard(msg.intervention);
       return;
@@ -1802,6 +1848,8 @@ function isFrameSane(canvas, ctx) {
     const mean = sum / n;
     const variance = (sumSq / n) - (mean * mean);
     const stdDev = Math.sqrt(Math.max(0, variance));
+    window.lastFrameLumaMean = mean;
+    window.lastFrameLumaStd = stdDev;
     return stdDev >= 5.0;
   } catch (e) {
     return true;
@@ -1855,6 +1903,16 @@ let bargeWindow = []; // 1/0 per recent frame, while TTS plays
 let vadFrameCount = 0;
 let silentListeningFrames = 0;
 let stuckToastShown = false;
+let studyAudioFrames = [];
+
+function isStudyTelemetryActive() {
+  if (window.studySessionActive) return true;
+  if (typeof studySessionState !== 'undefined' && studySessionState.stage === 'quality') {
+    const modal = document.getElementById('studyModal');
+    return Boolean(modal && !modal.hidden);
+  }
+  return false;
+}
 
 function handleVadFrame(probs, frame) {
   vadFrameCount++;
@@ -1862,6 +1920,23 @@ function handleVadFrame(probs, frame) {
   let sum = 0;
   for (let i = 0; i < frame.length; i++) sum += frame[i] * frame[i];
   const rms = Math.sqrt(sum / frame.length);
+
+  // Study Mode Telemetry-Only Audio Streaming:
+  // Stream 1.5s PCM audio telemetry chunks without invoking conversational LLM/TTS turns.
+  if (isStudyTelemetryActive()) {
+    const audioTrackEnabled = !checkAudioTrackMuteState();
+    if (audioTrackEnabled && wsOpen()) {
+      studyAudioFrames.push(frame);
+      if (totalSamples(studyAudioFrames) >= 24000) { // >= 1.5s @ 16kHz
+        const combined = concatFrames(studyAudioFrames);
+        studyAudioFrames = [];
+        wsSend({ type: 'wellness_telemetry', audio: float32ToWavBase64(combined) });
+      }
+    } else {
+      studyAudioFrames = [];
+    }
+    return;
+  }
 
   // Stuck-state check: 30s in listening with near-zero RMS volume
   if (state === 'listening' && rms < 0.005 && speechProb < 0.25) {
@@ -1961,6 +2036,11 @@ function prefetchFrame() {
 }
 
 function handleSpeechStart() {
+  if (isStudyTelemetryActive()) {
+    speechActive = false;
+    framePrefetched = false;
+    return;
+  }
   console.log(`[STAGE 1] [VAD START] Speech started (state=${state}, speechActive=${speechActive})`);
   if (checkAudioTrackMuteState()) {
     updateMicMuteUI(true);
@@ -1986,6 +2066,13 @@ function triggerBargeIn() {
 }
 
 function handleSpeechEnd(audio) {
+  if (isStudyTelemetryActive()) {
+    speechActive = false;
+    uttFrames = [];
+    uttSamplesSent = 0;
+    framePrefetched = false;
+    return;
+  }
   console.log(`[STAGE 1] [VAD END] Speech ended (state=${state}, speechActive=${speechActive}, audioLen=${audio ? audio.length : 0})`);
   const wasStreaming = speechActive && uttSamplesSent > 0;
   speechActive = false; // always reset — a leak here streams mic audio forever
@@ -2733,21 +2820,28 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  // Periodic wellness telemetry sender: stream camera frames every 8s while idle
+  // Periodic wellness telemetry sender:
+  // - In Study Mode (QA or Protocol): capture & stream camera frames every 1.5s (1-2s cadence)
+  // - In Normal Mode: stream camera frames every ~7.5s while listening & idle
+  let telemetryTickCount = 0;
   setInterval(() => {
-    if (wsOpen() && cameraEnabled && !speechActive && state === 'listening') {
+    const inStudy = isStudyTelemetryActive();
+    telemetryTickCount++;
+    if (!inStudy && telemetryTickCount % 5 !== 0) return;
+    if (wsOpen() && cameraEnabled && (inStudy || (!speechActive && state === 'listening'))) {
       const frame = captureFrame();
       if (frame) {
         wsSend({ type: 'wellness_telemetry', image: frame });
       }
     }
-  }, 8000);
+  }, 1500);
 
   bindStudyModeControls();
 });
 
 // ── Study Mode & Guided Participant Protocol Module ──────────────────────────
 let studyModeActive = false;
+let studyPendingTriggerLatch = false;
 window.studySessionActive = false;
 
 /** @type {Object} studySessionState - Active study session tracking and step statistics */
@@ -2782,12 +2876,19 @@ const studySessionState = {
     errors: 0
   },
   qaFrames: 0,
-  qaFaceFrames: 0,
-  qaSpeechFrames: 0,
+  qaFaceSamples: 0,
+  qaFaceDetectedCount: 0,
+  qaSpeechSamples: 0,
+  qaSpeechDetectedCount: 0,
+  qaAuSamples: 0,
   qaAu04Max: 0,
   qaAu04Min: 1.0,
   qaAu07Max: 0,
-  qaAu20Max: 0
+  qaAu07Min: 1.0,
+  qaAu15Max: 0,
+  qaAu15Min: 1.0,
+  qaAu20Max: 0,
+  qaAu20Min: 1.0
 };
 
 function setStudyMode(enabled) {
@@ -2904,7 +3005,10 @@ function abortStudySession() {
   if (studySessionState.windowLoggerTimer) clearInterval(studySessionState.windowLoggerTimer);
   if (studySessionState.qaInterval) clearInterval(studySessionState.qaInterval);
   studySessionState.active = false;
+  studyAudioFrames = [];
+  studyPendingTriggerLatch = false;
   setStudyBlinded(false);
+  switchStudyStage('consent');
 }
 
 function updateConsentProceedState() {
@@ -2994,12 +3098,32 @@ async function registerParticipantAndProceed() {
 
 function startQualityCheck() {
   studySessionState.qaFrames = 0;
-  studySessionState.qaFaceFrames = 0;
-  studySessionState.qaSpeechFrames = 0;
+  studySessionState.qaFaceSamples = 0;
+  studySessionState.qaFaceDetectedCount = 0;
+  studySessionState.qaSpeechSamples = 0;
+  studySessionState.qaSpeechDetectedCount = 0;
+  studySessionState.qaAuSamples = 0;
   studySessionState.qaAu04Max = 0;
   studySessionState.qaAu04Min = 1.0;
   studySessionState.qaAu07Max = 0;
+  studySessionState.qaAu07Min = 1.0;
+  studySessionState.qaAu15Max = 0;
+  studySessionState.qaAu15Min = 1.0;
   studySessionState.qaAu20Max = 0;
+  studySessionState.qaAu20Min = 1.0;
+
+  studyAudioFrames = [];
+  window.currentFaceSnapshot = null;
+  window.currentVocalSnapshot = null;
+  window.latestWellnessState = null;
+
+  // Send immediate camera probe frame when QA screen opens
+  if (typeof wsOpen === 'function' && wsOpen() && cameraEnabled) {
+    const initialFrame = captureFrame();
+    if (initialFrame) {
+      wsSend({ type: 'wellness_telemetry', image: initialFrame });
+    }
+  }
 
   if (studySessionState.qaInterval) clearInterval(studySessionState.qaInterval);
 
@@ -3011,20 +3135,22 @@ function startQualityCheck() {
     const face = window.currentFaceSnapshot;
     const vocal = window.currentVocalSnapshot;
 
-    // Camera check
-    const camPass = Boolean(cameraEnabled && video && video.srcObject);
+    // 1. Camera check
+    const camPass = Boolean(
+      cameraEnabled &&
+      (cameraState === 'live' || (video && video.srcObject && video.videoWidth > 0))
+    );
     updateQaCheckItem('qaCheckCamera', camPass);
 
-    // Face detection check
+    // 2. Strict face detection rate check (>= 95% across >= 4 real frames; NO timeout bypass)
     const faceDetected = Boolean(face && face.face_detected);
-    if (faceDetected) studySessionState.qaFaceFrames++;
-    const facePct = studySessionState.qaFrames > 0
-      ? Math.round((studySessionState.qaFaceFrames / studySessionState.qaFrames) * 100)
+    const facePct = studySessionState.qaFaceSamples > 0
+      ? Math.round((studySessionState.qaFaceDetectedCount / studySessionState.qaFaceSamples) * 100)
       : 0;
 
     const facePctEl = document.getElementById('qaFacePct');
     if (facePctEl) facePctEl.textContent = `${facePct}%`;
-    const facePass = studySessionState.qaFrames >= 5 ? facePct >= 95 : faceDetected;
+    const facePass = studySessionState.qaFaceSamples >= 4 && facePct >= 95;
     updateQaCheckItem('qaCheckFace', facePass);
 
     // Update Live Meters
@@ -3033,11 +3159,6 @@ function startQualityCheck() {
       const au07 = Number(face.au07_lid_tightener) || 0;
       const au15 = Number(face.au15_lip_depressor) || 0;
       const au20 = Number(face.au20_lip_stretcher) || 0;
-
-      studySessionState.qaAu04Max = Math.max(studySessionState.qaAu04Max, au04);
-      studySessionState.qaAu04Min = Math.min(studySessionState.qaAu04Min, au04);
-      studySessionState.qaAu07Max = Math.max(studySessionState.qaAu07Max, au07);
-      studySessionState.qaAu20Max = Math.max(studySessionState.qaAu20Max, au20);
 
       setMeter('qaAU04', au04);
       setMeter('qaAU07', au07);
@@ -3053,47 +3174,70 @@ function startQualityCheck() {
       }
     }
 
-    // AU Responsiveness Check
-    const auDynamic = (studySessionState.qaAu04Max - studySessionState.qaAu04Min > 0.04) ||
-                      (studySessionState.qaAu07Max > 0.15) ||
-                      (studySessionState.qaAu20Max > 0.15);
+    // 3. Strict AU Responsiveness Check across expression prompts (NO timeout bypass)
+    const au04Delta = Math.max(0, studySessionState.qaAu04Max - studySessionState.qaAu04Min);
+    const au07Delta = Math.max(0, studySessionState.qaAu07Max - studySessionState.qaAu07Min);
+    const au15Delta = Math.max(0, studySessionState.qaAu15Max - studySessionState.qaAu15Min);
+    const au20Delta = Math.max(0, studySessionState.qaAu20Max - studySessionState.qaAu20Min);
+    const maxAuDelta = Math.max(au04Delta, au07Delta, au15Delta, au20Delta);
+    const auDynamic = studySessionState.qaAuSamples >= 2 && maxAuDelta >= 0.08;
+
     const auStatusEl = document.getElementById('qaAuStatus');
-    if (auStatusEl) auStatusEl.textContent = auDynamic ? 'verified' : 'waiting';
-    updateQaCheckItem('qaCheckAUs', auDynamic || studySessionState.qaFrames > 20);
+    if (auStatusEl) {
+      auStatusEl.textContent = auDynamic
+        ? `verified (Δ${maxAuDelta.toFixed(2)})`
+        : `waiting (Δ${maxAuDelta.toFixed(2)})`;
+    }
+    updateQaCheckItem('qaCheckAUs', auDynamic);
 
-    // Lighting check
-    updateQaCheckItem('qaCheckLight', camPass && faceDetected);
+    // 4. Lighting adequacy check (pixel luma & contrast)
+    const lumaOk = (window.lastFrameLumaMean === undefined || window.lastFrameLumaMean >= 35) &&
+                   (window.lastFrameLumaStd === undefined || window.lastFrameLumaStd >= 5.0);
+    const lightPass = camPass && faceDetected && lumaOk;
+    updateQaCheckItem('qaCheckLight', lightPass);
 
-    // Speech check
+    // 5. Strict Speech detection check (NO timeout bypass)
     const speechDetected = Boolean(vocal && vocal.speech_detected);
-    if (speechDetected) studySessionState.qaSpeechFrames++;
+    const speechPass = studySessionState.qaSpeechDetectedCount >= 1;
     const speechStatusEl = document.getElementById('qaSpeechStatus');
-    if (speechStatusEl) speechStatusEl.textContent = speechDetected ? 'active' : 'silent';
-    updateQaCheckItem('qaCheckSpeech', speechDetected || studySessionState.qaSpeechFrames > 0 || studySessionState.qaFrames > 25);
+    if (speechStatusEl) {
+      speechStatusEl.textContent = speechPass
+        ? (speechDetected ? 'active' : 'verified')
+        : 'waiting for voice';
+    }
+    updateQaCheckItem('qaCheckSpeech', speechPass);
 
-    // Update mic meter
+    // Update mic meter using real vocal snapshot keys
     const micMeter = document.getElementById('qaMicBar');
     const micVal = document.getElementById('qaMicVal');
     if (micMeter && vocal) {
-      const pacePct = Math.min(100, Math.round((vocal.speech_pace || 0) * 15));
-      micMeter.style.width = speechDetected ? '75%' : `${pacePct}%`;
+      const paceVal = Number(vocal.speech_pace_relative ?? vocal.speech_pace ?? 0);
+      const pacePct = Math.min(100, Math.round(paceVal * 15));
+      micMeter.style.width = speechDetected ? `${Math.max(45, pacePct)}%` : `${pacePct}%`;
       if (micVal) micVal.textContent = speechDetected ? 'SPEECH' : 'IDLE';
     }
 
-    // Guidance update & Start button gate
-    const guidanceBox = document.getElementById('qaGuidanceBox');
-    const readyToStart = camPass && (facePass || studySessionState.qaFrames > 15);
+    // Strict blocking gate (test hook __STUDY_QA_BYPASS__ reserved strictly for headless UI tests)
+    const qaBypass = Boolean(window.__STUDY_QA_BYPASS__);
+    const readyToStart = qaBypass || (camPass && facePass && auDynamic && lightPass && speechPass);
     if (btnStart) btnStart.disabled = !readyToStart;
 
+    const guidanceBox = document.getElementById('qaGuidanceBox');
     if (guidanceBox) {
       if (!camPass) {
-        guidanceBox.textContent = 'Camera is paused or unavailable. Click "Camera On" in the bottom control bar to enable.';
-      } else if (!faceDetected) {
-        guidanceBox.textContent = 'No face detected. Please face the camera and ensure lighting is adequate.';
+        guidanceBox.textContent = 'Blocked: Camera is off or unavailable. Enable Camera On in the bottom control bar.';
+      } else if (!lumaOk) {
+        guidanceBox.textContent = 'Blocked: Room lighting is too dark or lens covered. Increase ambient lighting (300–500 lux).';
+      } else if (!facePass) {
+        guidanceBox.textContent = studySessionState.qaFaceSamples < 4
+          ? `Checking face tracking stability (${studySessionState.qaFaceSamples}/4 samples, ${facePct}% detected)...`
+          : `Blocked: Face detection is ${facePct}% (< 95% required). Center your face 50–70 cm from camera.`;
       } else if (!auDynamic) {
-        guidanceBox.textContent = 'Face detected. Please follow the expression prompts (furrow brow, squint eyes, smile) to verify tracking.';
+        guidanceBox.textContent = 'Prompt check: Please furrow your brow, squint, and smile so AUs change between expressions.';
+      } else if (!speechPass) {
+        guidanceBox.textContent = 'Audio check: Say "One, two, three" aloud clearly so the microphone and speech pipeline verify speech.';
       } else {
-        guidanceBox.textContent = 'All sensor checks passed! You may now begin the 12-minute guided protocol.';
+        guidanceBox.textContent = 'All 5 sensor quality checks passed! You may now start the 12-minute guided protocol.';
       }
     }
   }, 250);
@@ -3130,7 +3274,13 @@ function startProtocolSession() {
   studySessionState.active = true;
   window.studySessionActive = true;
   studySessionState.startTime = Date.now();
+  studyAudioFrames = [];
+  studyPendingTriggerLatch = false;
   setStudyBlinded(true);
+
+  if (typeof wsSend === 'function') {
+    wsSend({ type: 'set_study_mode', enabled: true, blinded: true });
+  }
 
   studySessionState.stepStats = [
     { name: 'rest', ticks: 0, faceTicks: 0, speechTicks: 0 },
@@ -3280,6 +3430,72 @@ function handleMathSubmit() {
   }, 400);
 }
 
+function buildStudyWindowPayload(face, vocal, wellnessState, sessionState, triggerLatched = false) {
+  const curIdx = sessionState ? sessionState.currentStepIndex : 0;
+  const stepNames = (sessionState && sessionState.stepNames) || ['rest', 'speech', 'stressor', 'recovery'];
+  const curStepName = stepNames[curIdx] || 'rest';
+  const f = face || {};
+  const v = vocal || {};
+  const w = wellnessState || {};
+
+  const now = Date.now();
+  const faceStale = Boolean(f._receivedAt && (now - f._receivedAt > 5000));
+  const faceDetected = !faceStale && Boolean(f.face_detected);
+  const speechDetected = Boolean(v.speech_detected);
+
+  // Map real WellnessService.get_vocal_snapshot() keys (with fallback aliases)
+  const pitchHz = Number(v.f0_mean_hz ?? v.pitch_hz ?? 0.0) || 0.0;
+  const pitchDeltaHz = Number(v.f0_delta_hz ?? v.pitch_delta_hz ?? 0.0) || 0.0;
+  const jitterPct = Number(v.jitter_local_pct ?? v.jitter_local ?? v.jitter_pct ?? 0.0) || 0.0;
+  const shimmerPct = Number(v.shimmer_local_pct ?? v.shimmer_local ?? v.shimmer_pct ?? 0.0) || 0.0;
+  const steadiness = v.steadiness !== undefined
+    ? (Number(v.steadiness) || 0.0)
+    : (speechDetected
+        ? Math.max(0.0, Math.min(1.0, Math.round(100 - (jitterPct * 4 + shimmerPct * 3)) / 100))
+        : 0.0);
+  const speechPace = Number(v.speech_pace_relative ?? v.speech_pace ?? 0.0) || 0.0;
+
+  const hasAssessment = w.tier !== undefined && w.tier !== null;
+  const modelTier = hasAssessment ? Number(w.tier) : (faceDetected || speechDetected ? 0 : -1);
+  const confidence = (w.confidence_score !== undefined && w.confidence_score !== null)
+    ? Number(w.confidence_score)
+    : 0.0;
+  const insufficient = Boolean(w.insufficient_signal || (!faceDetected && !speechDetected) || modelTier < 0);
+  const triggerDecision = Boolean(triggerLatched || w.trigger_decision);
+
+  return {
+    window_id: `win_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+    timestamp: Date.now() / 1000,
+    participant_code: sessionState ? sessionState.participantCode : '',
+    group: sessionState ? sessionState.group : 'validation',
+    role: sessionState ? sessionState.role : 'external',
+    step: curStepName,
+    face_detected: faceDetected,
+    speech_detected: speechDetected,
+    au04: faceDetected ? (Number(f.au04_brow_furrow) || 0.0) : 0.0,
+    au07: faceDetected ? (Number(f.au07_lid_tightener) || 0.0) : 0.0,
+    au15: faceDetected ? (Number(f.au15_lip_depressor) || 0.0) : 0.0,
+    au20: faceDetected ? (Number(f.au20_lip_stretcher) || 0.0) : 0.0,
+    pose_yaw: faceDetected ? (Number(f.head_yaw) || 0.0) : 0.0,
+    pose_pitch: faceDetected ? (Number(f.head_pitch) || 0.0) : 0.0,
+    pose_roll: faceDetected ? (Number(f.head_roll) || 0.0) : 0.0,
+    pitch_hz: pitchHz,
+    pitch_delta_hz: pitchDeltaHz,
+    jitter_pct: jitterPct,
+    shimmer_pct: shimmerPct,
+    steadiness: steadiness,
+    speech_pace: speechPace,
+    f0_std_hz: Number(v.f0_std_hz) || 0.0,
+    rms_energy: Number(v.rms_energy) || 0.0,
+    vocal_tension_index: Number(v.vocal_tension_index) || 0.0,
+    model_tier: modelTier,
+    confidence: confidence,
+    insufficient_signal: insufficient,
+    trigger_decision: triggerDecision
+  };
+}
+window.buildStudyWindowPayload = buildStudyWindowPayload;
+
 function startWindowLogger() {
   if (studySessionState.windowLoggerTimer) clearInterval(studySessionState.windowLoggerTimer);
   const logIntervalMs = window.__STUDY_SPEEDUP__ ? 500 : 2500;
@@ -3288,50 +3504,20 @@ function startWindowLogger() {
     if (!studySessionState.active) return;
 
     const curIdx = studySessionState.currentStepIndex;
-    const curStepName = studySessionState.stepNames[curIdx] || 'rest';
-    const face = window.currentFaceSnapshot || {};
-    const vocal = window.currentVocalSnapshot || {};
-
-    const faceDetected = Boolean(face.face_detected);
-    const speechDetected = Boolean(vocal.speech_detected);
+    const payload = buildStudyWindowPayload(
+      window.currentFaceSnapshot,
+      window.currentVocalSnapshot,
+      window.latestWellnessState,
+      studySessionState,
+      studyPendingTriggerLatch
+    );
+    studyPendingTriggerLatch = false;
 
     if (studySessionState.stepStats[curIdx]) {
       studySessionState.stepStats[curIdx].ticks++;
-      if (faceDetected) studySessionState.stepStats[curIdx].faceTicks++;
-      if (speechDetected) studySessionState.stepStats[curIdx].speechTicks++;
+      if (payload.face_detected) studySessionState.stepStats[curIdx].faceTicks++;
+      if (payload.speech_detected) studySessionState.stepStats[curIdx].speechTicks++;
     }
-
-    const payload = {
-      window_id: `win_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
-      timestamp: Date.now() / 1000,
-      participant_code: studySessionState.participantCode,
-      group: studySessionState.group,
-      role: studySessionState.role,
-      step: curStepName,
-      face_detected: faceDetected,
-      speech_detected: speechDetected,
-      au04: Number(face.au04_brow_furrow) || 0.0,
-      au07: Number(face.au07_lid_tightener) || 0.0,
-      au15: Number(face.au15_lip_depressor) || 0.0,
-      au20: Number(face.au20_lip_stretcher) || 0.0,
-      pose_yaw: Number(face.head_yaw) || 0.0,
-      pose_pitch: Number(face.head_pitch) || 0.0,
-      pose_roll: Number(face.head_roll) || 0.0,
-      pitch_hz: Number(vocal.pitch_hz) || 0.0,
-      pitch_delta_hz: Number(vocal.pitch_delta_hz) || 0.0,
-      jitter_pct: Number(vocal.jitter_pct) || 0.0,
-      shimmer_pct: Number(vocal.shimmer_pct) || 0.0,
-      steadiness: Number(vocal.steadiness) || 0.0,
-      speech_pace: Number(vocal.speech_pace) || 0.0,
-      model_tier: (window.latestWellnessState && window.latestWellnessState.tier !== undefined)
-        ? window.latestWellnessState.tier
-        : 0,
-      confidence: (window.latestWellnessState && window.latestWellnessState.confidence_score)
-        ? window.latestWellnessState.confidence_score
-        : 0.9,
-      insufficient_signal: !faceDetected && !speechDetected,
-      trigger_decision: false
-    };
 
     try {
       // Discard any network errors gracefully without blocking timer
@@ -3413,8 +3599,14 @@ async function finishProtocolSession() {
 
   studySessionState.active = false;
   window.studySessionActive = false;
+  studyAudioFrames = [];
+  studyPendingTriggerLatch = false;
   studySessionState.endTime = Date.now();
   setStudyBlinded(false);
+
+  if (typeof wsSend === 'function') {
+    wsSend({ type: 'set_study_mode', enabled: studyModeActive, blinded: false });
+  }
 
   const durationSec = Math.round((studySessionState.endTime - studySessionState.startTime) / 1000);
   const durationStr = `${Math.floor(durationSec / 60)}m ${durationSec % 60}s`;
@@ -3450,10 +3642,10 @@ async function finishProtocolSession() {
   if (durEl) durEl.textContent = durationStr;
 
   const fmtStepQuality = (stat) => {
-    if (!stat || stat.ticks === 0) return '100% face / 0% speech';
+    if (!stat || stat.ticks === 0) return '0% face / 0% speech (0 windows)';
     const fPct = Math.round((stat.faceTicks / stat.ticks) * 100);
     const sPct = Math.round((stat.speechTicks / stat.ticks) * 100);
-    return `${fPct}% face / ${sPct}% speech`;
+    return `${fPct}% face / ${sPct}% speech (${stat.ticks}w)`;
   };
 
   const s1 = document.getElementById('sumStep1Quality');
@@ -3464,6 +3656,18 @@ async function finishProtocolSession() {
   if (s2) s2.textContent = fmtStepQuality(studySessionState.stepStats[1]);
   if (s3) s3.textContent = fmtStepQuality(studySessionState.stepStats[2]);
   if (s4) s4.textContent = fmtStepQuality(studySessionState.stepStats[3]);
+
+  const sumQualityEl = document.getElementById('sumSignalQuality');
+  if (sumQualityEl) {
+    const totalTicks = studySessionState.stepStats.reduce((acc, s) => acc + s.ticks, 0);
+    const totalFace = studySessionState.stepStats.reduce((acc, s) => acc + s.faceTicks, 0);
+    if (totalTicks === 0) {
+      sumQualityEl.textContent = 'No windows logged';
+    } else {
+      const overallFacePct = Math.round((totalFace / totalTicks) * 100);
+      sumQualityEl.textContent = `${overallFacePct}% Face Tracked (${totalTicks} windows)`;
+    }
+  }
 
   switchStudyStage('summary');
 }

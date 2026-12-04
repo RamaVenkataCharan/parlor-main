@@ -121,10 +121,12 @@ class WellnessService:
     def __init__(
         self,
         cycle_interval_sec: float = 8.0,
-        on_intervention: Optional[Callable[[Dict[str, Any]], Any]] = None
+        on_intervention: Optional[Callable[[Dict[str, Any]], Any]] = None,
+        on_assessment: Optional[Callable[[Dict[str, Any]], Any]] = None,
     ):
         self.cycle_interval_sec = cycle_interval_sec
         self.on_intervention = on_intervention
+        self.on_assessment = on_assessment
 
         # Core Engines
         self.facial_extractor = FacialExtractor()
@@ -137,6 +139,7 @@ class WellnessService:
         # Signal Buffers for Live Stream
         self._latest_face_res: Optional[Dict[str, Any]] = None
         self._latest_vocal_res: Optional[Dict[str, Any]] = None
+        self._latest_assessment: Optional[Dict[str, Any]] = None
         self._audio_chunks_buffer: List[np.ndarray] = []
 
         # State & Resilience
@@ -215,8 +218,41 @@ class WellnessService:
         )
         latest = self._latest_vocal_res or {}
         res = {key: latest.get(key) for key in fields}
+
+        speech_detected = bool(latest.get("speech_detected", False))
+        f0_mean = float(latest.get("f0_mean_hz") or 0.0)
+        baseline_f0 = float(self.fusion_engine.f0_baseline_hz)
+        jitter_pct = float(latest.get("jitter_local") or 0.0)
+        shimmer_pct = float(latest.get("shimmer_local") or 0.0)
+
+        res["f0_baseline_hz"] = round(baseline_f0, 1)
+        res["f0_delta_hz"] = round(f0_mean - baseline_f0, 2) if (speech_detected and f0_mean > 0.0) else 0.0
+        res["jitter_local_pct"] = round(jitter_pct, 4)
+        res["shimmer_local_pct"] = round(shimmer_pct, 4)
+        if speech_detected:
+            steadiness = max(0.0, min(1.0, 1.0 - ((jitter_pct * 4.0 + shimmer_pct * 3.0) / 100.0)))
+            res["steadiness"] = round(steadiness, 3)
+        else:
+            res["steadiness"] = 0.0
+
         res["baseline"] = self.get_baseline_status()
         return res
+
+    @staticmethod
+    def _parse_tier(stress_level_str: str) -> int:
+        """Map categorical SLM stress_level string to integer tier (-1 insufficient, 0, 1, 2)."""
+        low = str(stress_level_str or "").lower()
+        if "insufficient" in low:
+            return -1
+        if "tier 2" in low or "high" in low:
+            return 2
+        if "tier 1" in low or "moderate" in low:
+            return 1
+        return 0
+
+    def get_latest_assessment(self) -> Optional[Dict[str, Any]]:
+        """Return the latest per-cycle SLM assessment metadata."""
+        return self._latest_assessment
 
     def feed_audio(self, audio_data: Any) -> None:
         """Ingest live audio PCM chunk from WebSocket."""
@@ -319,6 +355,27 @@ class WellnessService:
             }
             self.trigger_manager.evaluate(honest_slm)
             db.log_assessment(honest_slm, intervention_fired=False, meta={"reason": "no_signals"})
+            assessment_pkg = {
+                "timestamp": time.time(),
+                "tier": -1,
+                "stress_level": honest_slm["stress_level"],
+                "confidence_score": 0.0,
+                "primary_drivers": honest_slm["primary_drivers"],
+                "explainable_reasoning": honest_slm["explainable_reasoning"],
+                "ambiguity_note": honest_slm["ambiguity_note"],
+                "insufficient_signal": True,
+                "trigger_decision": False,
+                "intervention_category": "none",
+                "meta": {"reason": "no_signals"},
+            }
+            self._latest_assessment = assessment_pkg
+            if self.on_assessment:
+                try:
+                    res = self.on_assessment(assessment_pkg)
+                    if asyncio.iscoroutine(res):
+                        await res
+                except Exception as e:
+                    print(f"[WELLNESS] Error dispatching assessment: {e}")
             return None
 
         # Voice Turn Deferral: If conversational voice turn is active or recently active (< 5s),
@@ -342,6 +399,29 @@ class WellnessService:
         # Evaluate against TriggerManager
         # Note: During active Study Mode sessions, intervention delivery is blinded to participants.
         should_fire, category, meta = self.trigger_manager.evaluate(slm_output)
+
+        tier_int = self._parse_tier(slm_output.get("stress_level", "Low (Tier 0)"))
+        assessment_pkg = {
+            "timestamp": time.time(),
+            "tier": tier_int,
+            "stress_level": slm_output.get("stress_level", "Low (Tier 0)"),
+            "confidence_score": float(slm_output.get("confidence_score", 0.0)),
+            "primary_drivers": slm_output.get("primary_drivers", []),
+            "explainable_reasoning": slm_output.get("explainable_reasoning", ""),
+            "ambiguity_note": slm_output.get("ambiguity_note"),
+            "insufficient_signal": tier_int < 0,
+            "trigger_decision": bool(should_fire),
+            "intervention_category": category,
+            "meta": meta,
+        }
+        self._latest_assessment = assessment_pkg
+        if self.on_assessment:
+            try:
+                res = self.on_assessment(assessment_pkg)
+                if asyncio.iscoroutine(res):
+                    await res
+            except Exception as e:
+                print(f"[WELLNESS] Error dispatching assessment: {e}")
 
         intervention_pkg = None
         if should_fire:

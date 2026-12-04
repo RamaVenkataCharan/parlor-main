@@ -77,7 +77,7 @@
 ### Slide 7: Cognitive Layer: Qualitative SLM Pattern Reasoning
 - **Small Language Model:** Google Gemma 4 E2B IT quantized at `Q4_0` (3.35 GB GGUF) running locally via `llama-server`.
 - **Structured Schema Interface:** JSON requested via schema; parser tolerates extra text, producing validated `tier` (0, 1, 2), `confidence` (0.0–1.0), `reasoning`, and `contributing_factors`.
-- **Inference Latency:** **2.14 s mean / 2.45 s p95** on NVIDIA RTX 4050 GPU (pooled across all prompts including cross-modal conflict CoT: **2.23 s mean / 2.49 s p95 / 4.32 s max**, comfortably within the 5.0 s budget with 0.68 s safety margin on worst-case and 2.77 s on mean).
+- **Inference Latency:** Standard prompts (`N=30`): **2.14 s mean / 2.44 s p95 / 2.45 s max** on NVIDIA RTX 4050 GPU. Conflict CoT (`N=5`): **2.79 s mean / 3.95 s p95 / 4.32 s max**. Pooled (`N=35`): **2.23 s mean / 2.46 s linear p95 (`2.49 s` upper) / 4.32 s max**, within the 5.0 s budget (+0.68 s margin worst-case).
 - **Temporal Fusion:** 8-second observation window buffer computes running statistics and acoustic delta ($F_0 = 145.0\text{ Hz}$); dynamic per-user baseline calibration identified as future work.
 
 ---
@@ -125,7 +125,7 @@
   - RAM: 16 GB DDR5
 - **Automated Test Suite:**
   - Full regression test suite covering end-to-end conversation, turn gating, delegation, facial/vocal extraction, fusion, and crash resilience.
-  - **Results:** **134 Passed out of 135 items, 0 Failed, 1 Skipped by Design** (**99.3% Pass Rate**).
+  - **Results (3 Consecutive Full Runs of 152 Items / 27 Modules):** **151 Passed out of 152 items, 0 Failed, 1 Skipped by Design** on Run 3 (**99.3% Pass Rate**; `evidence/pytest_full.log`); Runs 1 & 2 achieved **150 Passed, 1 Failed, 1 Skipped** (1 non-deterministic live-model flake each in `test_translation.py` and `test_elapsed.py`), yielding **451 / 453 runnable passes (`99.56%`)** overall.
   - *Test Note:* All E2E tests execute live against Gemma 4 E2B; single remaining skip is `test_thinking_pause_is_held` in `tests/test_conversation.py:68` (*"the TTS fixture has finished-sounding falling prosody, which the acoustic classifier correctly reads as complete — real hesitation must be judged live"*).
 
 ---
@@ -140,10 +140,10 @@
 | Vocal DSP Extraction (CPU, p95) | **3.73 ms** (mean: 2.85 ms) | — | **PASS** | `evidence/vocal_extraction.csv` |
 | SQLite Logging Latency (p95) | **5.29 ms** (mean: 4.07 ms) | — | **PASS** | `evidence/db_write_latency.csv` |
 | Wellness SLM Latency (GPU, Standard p95) | **2.45 s** (mean: 2.14 s, p50: 2.23 s) | $\le 5.0\text{ s}$ (window) | **PASS (+2.55s)** | `evidence/wellness_slm_latency.csv` |
-| Wellness SLM Latency (GPU, Conflict Max) | **4.32 s** (mean: 2.79 s, CoT) | $\le 5.0\text{ s}$ (window) | **PASS (+0.68s)** | `evidence/live_pattern_reasoning.json` |
+| Wellness SLM Latency (GPU, Conflict CoT, N=5) | **2.79 s mean / 3.95 s p95 / 4.32 s max** (Pooled N=35: 2.23 s mean / 2.46 s linear p95) | $\le 5.0\text{ s}$ (window) | **PASS (+0.68s worst-case)** | `evidence/live_pattern_reasoning.json` |
 | Conversational Turn TTFA (Loop OFF, 30 turns) | **1.920 s mean** (p50: 1.622 s, p95: 3.545 s, CI: [1.66s, 2.21s]) | Baseline isolated voice mode | **MEASURED** | `evidence/voice_ttfa_summary.json` |
 | Conversational Turn TTFA (Loop Mitigated, 30 turns) | **1.774 s mean** (p50: 1.483 s, p95: 3.419 s, CI: [1.51s, 2.08s]) | Interactive threshold $\le 2.00\text{ s}$ | **PASS (No distinguishable cost; CIs overlap)** | `evidence/voice_ttfa_summary.json` |
-| Test Suite Integration | **134 / 135 Passed (1 skipped by design: TTS prosody)** | All functional (134/135) | **PASS (99.3%)** | `evidence/pytest_full.log` |
+| Test Suite Integration (152 Items, 3 Runs) | **151 / 152 Passed (Run 3; 150/152 Runs 1–2; 1 skipped by design)** | `451 / 453` runnable (`99.56%`) | **PASS Run 3 (99.3%)** | `evidence/pytest_full.log` |
 | Outbound Network Sockets | **0 (0.00 KB)** | $0.0\text{ KB}$ | **PASS** | `evidence/netstat_outbound.txt` |
 | Peak VRAM (Session) | **3.90 GB** (3991 MB peak) | 6.0 GB capacity | **PASS** | `evidence/vram_cpu_usage.log` |
 | Host Working Set RAM | **2.42 GB** (`llama-server` 1.84 GB + `python` 0.61 GB; 5.24 GB commit) | 16.0 GB capacity | **PASS** | `evidence/ram_working_set.txt` |
@@ -158,7 +158,7 @@
 
 - **Model Quantization Agreement:** Measures prediction similarity between 4-bit and FP16 models. Unquantized FP16 weights were not stored locally for Gemma 4 E2B $\rightarrow$ **NOT MEASURED**.
 - **Human Ground-Truth Agreement:** Evaluates inferred stress against human self-reports. Preliminary reports used synthetic distributions for analysis smoke testing. Empirical human data is formally marked: **`NOT COLLECTED / REQUIRES HUMAN STUDY`**.
-- **Turnkey Human Re-Collection Kit:** Packaged in `docs/EMA_RECOLLECTION_KIT.md` with interactive tool `scripts/ema_collector.py` and evaluation harness `scripts/evaluate_ema.py` for execution with $\ge 8$ human participants (4 developers + 4 external peers) prior to viva.
+- **Integrated Study Mode & Mandatory Pilot Gate:** Built consent-first UI runner (`Settings` -> `Study Mode`, strict non-timeout QA, Step 2 telemetry-only `1.5 s` streaming, `scripts/check_pilot_gate.py`, `scripts/analyze_calibration.py`, and `scripts/evaluate_ema.py`) ready for real-hardware pilot and $\ge 8$ human participants (`docs/STUDY_RUNBOOK.md`, `7 MET / 3 PARTIALLY MET` in `docs/ABSTRACT_TRACEABILITY.md`).
 - **Empirical Live Reasoning Proofs:** Verified 10 feature vectors $\times$ 3 repeats (N=30 runs) covering Tier 0, Tier 1, and Tier 2 (`evidence/tier_sweep.csv`); cross-modal conflict reasoning verified live; zero-signal windows reported as `"insufficient signal"` (`evidence/live_zero_signal.json`).
 
 ---

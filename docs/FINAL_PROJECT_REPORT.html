@@ -197,7 +197,7 @@ Place: [City Placeholder]</p>
 <p>Digital burnout and workplace cognitive fatigue in knowledge workers often develop silently, culminating in chronic exhaustion and reduced productivity before clinical symptoms are recognized. Existing workplace wellness solutions rely heavily on active manual self-logging—which suffers from severe user attrition—or continuous biometric wearables, which introduce skin discomfort, cost barriers, and severe privacy concerns regarding cloud biometric streaming.</p>
 <p>This project presents <strong>Parlor</strong>, a fully on-device multimodal artificial intelligence assistant and passive affective wellness monitoring platform that operates entirely on commodity laptop hardware. Parlor passively analyzes facial micro-expressions via MediaPipe FaceMesh Action Units (AU04 Brow Lowerer, AU07 Lid Tightener, AU20 Lip Stretcher) and vocal acoustic biomarkers via real-time digital signal processing (fundamental frequency perturbation, jitter, shimmer, spectral tension) extracted over rolling observation windows. Rather than enforcing static, brittle numeric thresholds, an on-device Small Language Model (Google Gemma 4 E2B IT quantized at <code>Q4_0</code> running via <code>llama-server</code>) performs qualitative clinical reasoning over the pattern of signals, distinguishing animated conversation from genuine stress and providing natural-language explanations citing active physiological markers.</p>
 <p>To prevent user annoyance and alert fatigue, an anti-false-positive trigger manager enforces a multi-cycle hysteresis policy (requiring consecutive elevated cycles) coupled with customizable sensitivity tiers, snooze timers, and provenance disclosures. The entire pipeline runs within a single-process, asynchronous Python 3.12 architecture alongside a responsive voice assistant utilizing acoustic turn-taking classification (<code>smart-turn-v3.2</code>) and local neural speech synthesis (<code>Kokoro-ONNX</code>).</p>
-<p>Comprehensive empirical testing across the regression test suite demonstrated high stability across <strong>127 collected test items</strong> (125 passed out of 127 items, 1 intentionally skipped by design: <em>&quot;the TTS fixture has finished-sounding falling prosody, which the acoustic classifier correctly reads as complete — real hesitation must be judged live&quot;</em>, and 1 flaky live-model test: spoken translation mode switching achieving 90%–95% pass rate across multi-run benchmarks; up to 126 passed when run in isolation). In rigorous 30-turn alternating live measurements on an NVIDIA GeForce RTX 4050 Laptop GPU (plugged into AC power, 2700 MHz core clocks, 54°C–71°C GPU temperature), Parlor achieved a conversational Time to First Audio (<strong>TTFA</strong>) of <strong>1.92 s mean / 1.62 s p50 / 3.55 s p95</strong> with background monitoring inactive (Loop OFF, 95% CI: [1.66 s, 2.21 s]), <strong>1.74 s mean / 1.51 s p50 / 3.61 s p95</strong> unmitigated (95% CI: [1.47 s, 2.07 s]), and <strong>1.77 s mean / 1.48 s p50 / 3.42 s p95</strong> with concurrent background wellness monitoring (Loop ON Mitigated, 95% CI: [1.51 s, 2.08 s]), with confidence intervals completely overlapping across all three conditions and three historical benchmark runs demonstrating no distinguishable cost on conversational latency. The end-to-end background SLM qualitative reasoning latency averaged <strong>2.14 s mean / 2.44 s p95 / 2.45 s max</strong> across standard prompts (pooled across all prompt types including cross-modal conflict reasoning: <strong>2.23 s mean / 2.49 s p95 / 4.32 s max</strong>, leaving a <strong>0.68 s safety margin</strong> against the worst observed case below the 5.0 s budget and a <strong>2.77 s margin</strong> against the pooled mean), supported by a lightweight non-SLM feature extraction overhead of <strong>10.89 ms mean</strong> (3.97 ms facial, 2.85 ms vocal DSP, 4.07 ms SQLite persistence). Hardware monitoring confirmed a peak footprint of <strong>3.90 GB dedicated GPU VRAM</strong> (3991 MB / 6141 MB), <strong>2.42 GB host process working set RAM</strong> (5.24 GB committed), and a longitudinal storage growth rate of <strong>132 KB/hour</strong> (~1.03 MB / 8-hour workday). A network socket audit confirmed <strong>0.00 KB</strong> of outbound data transmission during operation (no outbound network traffic during operation unless the user explicitly opts in to research mode; strictly local loopback on <code>127.0.0.1</code>). An Ecological Momentary Assessment (<strong>EMA</strong>) evaluation protocol and collection harness were established to benchmark inferred stress against momentary human self-reports; empirical collection across human cohorts is formalized as an ongoing study (<code>REQUIRES HUMAN</code>). Synthetic feature vector evaluations confirmed robust cross-modal pattern reasoning, complete signal honesty under zero-input conditions (stored as &quot;insufficient signal&quot; with a HOLD policy on trigger hysteresis and excluded from EMA ground-truth analysis), fine-grained Tier 2 reachability boundaries (AU04 $\ge$ 0.97, Pitch Delta $\ge$ +90Hz), and reliable multi-cycle intervention triggering in Balanced mode verified with live-model inference over WebSockets. Parlor establishes that explainable, non-invasive affective wellness computing can be achieved locally, privately, and affordably on everyday personal computing devices.</p>
+<p>Comprehensive empirical testing across the regression test suite verified stability across <strong>152 collected test items across 27 modules</strong> (<code>451 / 453</code> runnable executions passed = <code>99.56%</code> across 3 consecutive full runs: Run 3 achieved <strong>151 passed out of 152 items, 0 failed, 1 intentionally skipped by design</strong> [<em>'the TTS fixture has finished-sounding falling prosody, which the acoustic classifier correctly reads as complete — real hesitation must be judged live'</em>], saved in <code>evidence/pytest_full.log</code>; Runs 1 &amp; 2 achieved <code>150 passed, 1 failed, 1 skipped</code> due to 1 non-deterministic live-model flake each in <code>test_translation.py</code> and <code>test_elapsed.py</code>). In rigorous 30-turn alternating live measurements on an NVIDIA GeForce RTX 4050 Laptop GPU (plugged into AC power, 2700 MHz core clocks, 54°C–71°C GPU temperature), Parlor achieved a conversational Time to First Audio (<strong>TTFA</strong>) of <strong>1.92 s mean / 1.62 s p50 / 3.55 s p95</strong> with background monitoring inactive (Loop OFF, 95% CI: [1.66 s, 2.21 s]), <strong>1.74 s mean / 1.51 s p50 / 3.61 s p95</strong> unmitigated (95% CI: [1.47 s, 2.07 s]), and <strong>1.77 s mean / 1.48 s p50 / 3.42 s p95</strong> with concurrent background wellness monitoring (Loop ON Mitigated, 95% CI: [1.51 s, 2.08 s]), with confidence intervals completely overlapping across all three conditions and three historical benchmark runs demonstrating no distinguishable cost on conversational latency. The end-to-end background SLM qualitative reasoning latency averaged <strong>2.14 s mean / 2.44 s p95 / 2.45 s max</strong> across standard prompts (<code>N=30</code>), and <strong>2.79 s mean (<code>2.795 s</code>) / 3.95 s p95 (<code>3.953 s</code>) / 4.32 s max (<code>4.319 s</code>)</strong> on extended cross-modal conflict CoT deliberation (<code>N=5</code>, pooled envelope across both sets <code>N=35</code>: <strong>2.23 s mean / 2.46 s linear p95 (<code>2.49 s</code> upper order-statistic) / 4.32 s max</strong>, leaving a <strong>0.68 s safety margin</strong> below the 5.0 s budget on the worst observed case), supported by a lightweight non-SLM feature extraction overhead of <strong>10.89 ms mean</strong> (3.97 ms facial, 2.85 ms vocal DSP, 4.07 ms SQLite persistence). Hardware monitoring confirmed a peak footprint of <strong>3.90 GB dedicated GPU VRAM</strong> (3991 MB / 6141 MB), <strong>2.42 GB host process working set RAM</strong> (5.24 GB committed), and a longitudinal storage growth rate of <strong>132 KB/hour</strong> (~1.03 MB / 8-hour workday). A network socket audit confirmed <strong>0.00 KB</strong> of outbound data transmission during operation (no outbound network traffic during operation unless the user explicitly opts in to research mode; strictly local loopback on <code>127.0.0.1</code>). Abstract traceability across 10 core claims is formally verified at <strong>7 <code>MET</code> / 3 <code>PARTIALLY MET</code> / 0 <code>NOT MET</code></strong> (<code>docs/ABSTRACT_TRACEABILITY.md</code>), where live human facial expression deltas, real-person baseline calibration, and human Ecological Momentary Assessment (<strong>EMA</strong>) cohort accuracy are formalized as <code>REQUIRES HUMAN</code> using the integrated Study Mode runner and mandatory Pilot Gate (<code>scripts/check_pilot_gate.py</code>). Synthetic feature vector evaluations confirmed robust cross-modal pattern reasoning, complete signal honesty under zero-input conditions (stored as &quot;insufficient signal&quot; with a HOLD policy on trigger hysteresis and excluded from EMA ground-truth analysis), fine-grained Tier 2 reachability boundaries (AU04 $\ge$ 0.97, Pitch Delta $\ge$ +90Hz), and reliable multi-cycle intervention triggering in Balanced mode verified with live-model inference over WebSockets. Parlor establishes that explainable, non-invasive affective wellness computing can be achieved locally, privately, and affordably on everyday personal computing devices.</p>
 <hr />
 <h2>TABLE OF CONTENTS</h2>
 <ol>
@@ -241,7 +241,7 @@ Place: [City Placeholder]</p>
 </li>
 <li><strong>Experimental Verification and Empirical Results</strong>
 <ul>
-<li>5.1 Verification Test Suite Audit (111 Tests)</li>
+<li>5.1 Verification Test Suite Audit (152 Collected Items Across 3 Full Runs)</li>
 <li>5.2 System Latency and Subsystem Benchmark Breakdown</li>
 <li>5.3 Hardware Resource Utilization Profiling</li>
 <li>5.4 Privacy and Local Isolation Network Audit</li>
@@ -476,10 +476,77 @@ Intervention cards display the clinical reasoning and allow expanding an <em>&qu
 <li><strong>Programming Language:</strong> Python 3.12.13 (Managed via <code>uv</code>)</li>
 <li><strong>GPU Acceleration:</strong> NVIDIA CUDA 12.4 with cuDNN</li>
 <li><strong>Web &amp; Networking:</strong> FastAPI 0.135.3, Uvicorn 0.43.0, WebSockets 16.0</li>
-<li><strong>Computer Vision &amp; Landmarking:</strong> OpenCV 5.0.0.93, Google MediaPipe 0.10.14</li>
+<li><strong>Computer Vision &amp; Landmarking:</strong> OpenCV 5.0.0.93, Google MediaPipe 0.10.14 (478 3D landmarks with iris refinement)</li>
 <li><strong>Audio Processing &amp; VAD:</strong> NumPy 2.4.4, SciPy 1.17.1, Silero VAD (ONNX)</li>
 <li><strong>Local Neural Inference:</strong> <code>llama.cpp</code> (b12015), <code>onnxruntime</code> 1.24.4, <code>kokoro-onnx</code> 0.5.0</li>
 </ul>
+<h4>Implementation Tools Evolution from Initial Proposal</h4>
+<table>
+<thead>
+<tr>
+<th>Tool / Component</th>
+<th>Production Implementation</th>
+<th>Original Proposal / Replaced Tool</th>
+<th>Engineering Rationale</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>SLM Inference Engine</strong></td>
+<td><code>llama.cpp</code> (<code>llama-server</code> b12015, CUDA 12.4)</td>
+<td><em>Ollama</em></td>
+<td>Lower memory footprint, fine-grained KV cache control, sub-second TTFT.</td>
+</tr>
+<tr>
+<td><strong>SLM Model Weights</strong></td>
+<td>Google Gemma 4 E2B IT (<code>Q4_0</code> GGUF, 3.35 GB)</td>
+<td><em>Unquantized / 7B FP16 models</em></td>
+<td>Enables full GPU offload on 6 GB VRAM with 2.14s mean reasoning.</td>
+</tr>
+<tr>
+<td><strong>Audio Capture</strong></td>
+<td>Browser WebRTC MediaDevices API</td>
+<td><em><code>sounddevice</code> (Python library)</em></td>
+<td>Eliminates host ALSA/WASAPI conflicts; unifies browser UI control.</td>
+</tr>
+<tr>
+<td><strong>Speech Turn Gating</strong></td>
+<td><code>smart-turn-v3.2.onnx</code> (68ms acoustic classifier)</td>
+<td><em>In-prompt LLM endpointing</em></td>
+<td>In-prompt turn judgment scored at chance on audio pauses; ONNX model is deterministic.</td>
+</tr>
+<tr>
+<td><strong>VAD Engine</strong></td>
+<td>Vendored local <code>Silero VAD</code> (WASM/ONNX)</td>
+<td><em>Cloud / CDN Web VAD</em></td>
+<td>Guarantees complete offline execution without CDN network leaks.</td>
+</tr>
+<tr>
+<td><strong>Neural TTS</strong></td>
+<td>Streaming <code>Kokoro-82M-ONNX</code></td>
+<td><em>System SAPI / Piper</em></td>
+<td>High naturalness with low memory footprint and chunked streaming audio.</td>
+</tr>
+<tr>
+<td><strong>Facial Vision</strong></td>
+<td>MediaPipe FaceMesh (<strong>478 landmarks</strong>)</td>
+<td><em>Dlib / Haar cascades</em></td>
+<td>3D mesh with iris refinement running on CPU in 3.97 ms.</td>
+</tr>
+<tr>
+<td><strong>Acoustic Processing</strong></td>
+<td>Vectorized <code>numpy</code> / <code>scipy</code> FFT</td>
+<td><em><code>librosa</code> batch processing</em></td>
+<td>Sub-3ms lightweight real-time stream processing without heavy dependencies.</td>
+</tr>
+<tr>
+<td><strong>Persistence Store</strong></td>
+<td>Local SQLite (<code>wellness_history.db</code>)</td>
+<td><em>External PostgreSQL / TimeSeries DB</em></td>
+<td>Zero configuration, self-contained, 132 KB/hr minimal disk footprint.</td>
+</tr>
+</tbody>
+</table>
 <h3>4.2 Software Modules and Responsibility Matrix</h3>
 <table>
 <thead>
@@ -577,10 +644,18 @@ The frontend <code>index.html</code> loads all scripts locally via relative path
 </ul>
 <hr />
 <h2>5. EXPERIMENTAL VERIFICATION AND EMPIRICAL RESULTS</h2>
-<h3>5.1 Verification Test Suite Audit (111 Tests)</h3>
-<p>The comprehensive test suite was executed to confirm regression stability:</p>
-<p>$$\text{Test Suite Pass Rate} = \frac{134 \text{ Passed}}{135 \text{ Total}} = \mathbf{99.3\%} \quad (1 \text{ Skipped by Design}, 0 \text{ Failed})$$</p>
+<h3>5.1 Verification Test Suite Audit (152 Collected Items Across 27 Modules)</h3>
+<p>The comprehensive regression suite was executed 3 consecutive times (<code>.\.venv\Scripts\python.exe -m pytest</code>) against live <code>llama-server</code> (Gemma 4 E2B IT <code>Q4_0</code>) across all 27 test modules (latest snapshot in <code>evidence/pytest_full.log</code>):</p>
+<p>$$\text{Run 3 Pass Rate} = \frac{151 \text{ Passed}}{152 \text{ Total}} = \mathbf{99.3%} \quad (0 \text{ Failed}, 1 \text{ Skipped by Design}) \qquad \text{3-Run Runnable Rate} = \frac{451}{453} = \mathbf{99.56%}$$</p>
 <ul>
+<li><strong>3-Run Summary Lines (Verbatim):</strong>
+<ul>
+<li><em>Run 1 (<code>615.05 s</code>):</em> <code>1 failed, 150 passed, 1 skipped</code> (<code>tests/test_translation.py::test_spoken_command_exits_translation</code> responded conversationally instead of invoking mode switch).</li>
+<li><em>Run 2 (<code>612.40 s</code>):</em> <code>1 failed, 150 passed, 1 skipped</code> (<code>tests/test_elapsed.py::test_time_note_reaches_model</code> verified <code>Time note:</code> log entry while generated phrasing omitted exact expected duration tokens).</li>
+<li><em>Run 3 (<code>641.39 s</code>, saved to <code>evidence/pytest_full.log</code>):</em> <code>151 passed, 1 skipped, 0 failed</code>.</li>
+</ul>
+</li>
+<li>Across the 3 full runs, non-deterministic live-model integration suites observed realistic small-model output variability without stubs (<code>test_translation.py</code>: <code>11/12</code> = <strong>91.7%</strong>; <code>test_elapsed.py</code>: <code>29/30</code> = <strong>96.7%</strong>; <code>test_listen.py</code>: <code>12/12</code> = <strong>100%</strong>). All Study Mode zero-mock live tests (<code>test_study_live_integration.py</code>), strict Playwright UI checks (<code>test_study_playwright.py</code>), Study unit checks (<code>test_study_mode.py</code>), DSP/facial extraction, fusion, and crash-recovery suites passed <strong>3/3 (100%)</strong>.</li>
 <li><code>test_thinking_pause_is_held</code> in <code>tests/test_conversation.py:68</code> is skipped by design with the verified skip reason: <em>&quot;the TTS fixture has finished-sounding falling prosody, which the acoustic classifier correctly reads as complete — real hesitation must be judged live&quot;</em>.</li>
 <li>All 42 end-to-end multi-turn conversational and delegation tests executed against the live Gemma 4 E2B model on GPU (earlier runs had skipped these 42 tests prior to <code>llama-server</code> and GGUF model installation).</li>
 <li>A prompt evaluation discrepancy in <code>test_listen.py</code> was identified and resolved in <code>actions.py</code>, ensuring 100% pass across all listen turns.</li>
@@ -664,16 +739,16 @@ The frontend <code>index.html</code> loads all scripts locally via relative path
 <td style="text-align:left"><code>evidence/wellness_slm_latency.csv</code> (+2.55s margin)</td>
 </tr>
 <tr>
-<td style="text-align:left"><strong>SLM Reasoning — Cross-Modal Conflict Prompts (CoT)</strong></td>
-<td style="text-align:center"><strong>2.79 s mean / 4.32 s max</strong> (N=5)</td>
+<td style="text-align:left"><strong>SLM Reasoning — Cross-Modal Conflict Prompts (CoT, N=5)</strong></td>
+<td style="text-align:center"><strong>2.79 s mean / 3.95 s p95 / 4.32 s max</strong> (<code>2.795 s / 3.953 s / 4.319 s</code>)</td>
 <td style="text-align:center">Extended Chain-of-Thought deliberation</td>
 <td style="text-align:left"><code>evidence/live_pattern_reasoning.json</code> (+0.68s margin)</td>
 </tr>
 <tr>
-<td style="text-align:left"><strong>SLM Reasoning — Pooled Across All Types (N=35)</strong></td>
-<td style="text-align:center"><strong>2.23 s mean / 2.49 s p95 / 4.32 s max</strong></td>
-<td style="text-align:center">Overall inference envelope</td>
-<td style="text-align:left"><code>evidence/wellness_slm_latency.csv</code> (+2.77s mean margin)</td>
+<td style="text-align:left"><strong>SLM Reasoning — Pooled Standard + Conflict (N=35)</strong></td>
+<td style="text-align:center"><strong>2.23 s mean / 2.46 s linear p95 (<code>2.49 s</code> upper) / 4.32 s max</strong></td>
+<td style="text-align:center">Standard ($N=30$) + Conflict CoT ($N=5$)</td>
+<td style="text-align:left"><code>evidence/wellness_slm_latency.csv</code> + <code>live_pattern_reasoning.json</code></td>
 </tr>
 <tr>
 <td style="text-align:left"><strong>SQLite Transaction Logging</strong></td>
@@ -730,18 +805,31 @@ netstat -ano | findstr 8081
 </ol>
 <h4>5.5.2 Human Ground-Truth Accuracy Status &amp; Study Mode Infrastructure Readiness</h4>
 <p><strong>Human ground-truth accuracy: NOT YET COLLECTED (<code>REQUIRES HUMAN — PROTOCOL AND COLLECTION HARNESS READY</code>).</strong></p>
-<p>To enable rigorous, standardized data collection across human cohorts, a consent-first <strong>Study Mode</strong> session runner has been integrated directly into the Parlor application UI (<code>Settings</code> &rarr; <code>Study Mode</code>):</p>
+<p>To enable rigorous, standardized data collection across human cohorts, a consent-first <strong>Study Mode</strong> session runner has been integrated directly into the Parlor application UI (<code>Settings</code> -&gt; <code>Study Mode</code>):</p>
 <ul>
 <li><strong>Consent-First Architecture:</strong> Gated by 18+ adult confirmation and explicit informed consent checkboxes adhering to <code>docs/PARTICIPANT_PROTOCOL.md</code>.</li>
 <li><strong>Strict Group Separation:</strong> Enforces mutually exclusive enrollment between the <code>Calibration Cohort</code> (baseline distributions and trigger rule evaluations) and <code>Validation Cohort</code> (EMA agreement benchmarking); raises validation errors on cross-group contamination.</li>
 <li><strong>Participant Blinding:</strong> Automatically blinds real-time affective stress indicators, reasoning explanations, and intervention popups from participants during active sessions to eliminate confirmation bias, while background numeric logging continues uninterrupted.</li>
-<li><strong>Pre-Session Sensor QA (~1 min):</strong> Interactive 5-step checklist verifying camera stream visibility, &ge; 95% face detection rate, Action Unit movement (neutral, brow furrow AU04, eyelid squint AU07, lip stretch AU20), adequate lighting, and microphone speech response.</li>
-<li><strong>Guided 12-Minute 4-Step Protocol:</strong> On-screen timers and prompt engines for: Step 1 Baseline Rest (3 min), Step 2 Neutral Conversational Speech (3 min), Step 3 Timed Mental Arithmetic Stressor (3 min), and Step 4 Physiological Recovery (3 min).</li>
+<li><strong>Pre-Session Sensor QA (~1 min):</strong> Interactive 5-step checklist verifying camera stream visibility, $\ge 95%$ face detection rate, Action Unit movement (neutral, brow furrow AU04, eyelid squint AU07, lip stretch AU20), adequate lighting, and microphone speech response.</li>
+<li><strong>Guided 12-Minute 4-Step Protocol:</strong> On-screen timers and prompt engines for:
+<ol>
+<li><em>Step 1: Baseline Rest (3 min)</em> — quiet sitting and breathing calibration.</li>
+<li><em>Step 2: Neutral Conversational Speech (3 min)</em> — speaking aloud on everyday low-stress prompts (daily routine, book review, cooking recipe).</li>
+<li><em>Step 3: Timed Mental Arithmetic Stressor (3 min)</em> — cognitive load task with real-time speed math problems, input box, immediate error feedback, and score tracking.</li>
+<li><em>Step 4: Physiological Recovery (3 min)</em> — quiet resting recovery tracking autonomic settling latency.</li>
+</ol>
+</li>
 <li><strong>In-App Ecological Momentary Assessment (EMA):</strong> Pops up after each step to record a 3-item Likert survey (Emotional Tension, Perceived Demand, Somatic Tension, 1–5 scale), computing composite scores (3–15) mapped directly to Tier 0 (3–5), Tier 1 (6–10), and Tier 2 (11–15).</li>
-<li><strong>Zero Raw Media Storage Guarantee:</strong> Memory-only feature extraction ensures that zero video frames, raw audio buffers, or 3D facial coordinate meshes are ever saved to disk; only sanitized numeric scalar features are logged to append-only local files in <code>study_data/</code> (gitignored and excluded from release archives).</li>
-<li><strong>Participant Erasure / Withdrawal:</strong> One-click withdrawal permanently purges all observation windows, survey records, and registry entries for that participant code.</li>
-<li><strong>Analytical Pipeline Ready:</strong> <code>scripts/analyze_calibration.py</code> generates calibration reports and scalar distributions, while <code>scripts/evaluate_ema.py</code> evaluates exact/1-tier agreement, quadratic-weighted Cohen's Kappa (&kappa;<sub>w</sub>), and safety rates with/without developers.</li>
-<li><strong>Operational Runbook:</strong> Documented in <code>docs/STUDY_RUNBOOK.md</code> for running 8 sessions in a 3-hour window with scheduled rest buffers.</li>
+<li><strong>Zero Raw Media Storage Guarantee &amp; Synthetic File Cleanup:</strong> Memory-only feature extraction ensures that zero video frames, raw audio buffers, or 3D facial coordinate meshes are ever saved to disk; only sanitized numeric scalar features are logged to append-only local files in <code>study_data/</code> (gitignored and excluded from release archives). Synthetic fixture <code>shared_state/ema_validation_trials.json</code> has been removed from git tracking (<code>git rm</code>) and gitignored.</li>
+<li><strong>Telemetry-Only Step 2 &amp; Pre-Session Enforcement:</strong> During Study Mode sessions, pre-session sensor QA strictly blocks advancement unless camera detection ($\ge 95%$), AU movement deltas, adequate illumination, and microphone speech are actually verified (timeout auto-pass removed), while Step 2 streams <code>1.5 s</code> frames and <code>1.5 s</code> vocal PCM chunks in telemetry-only mode with conversational LLM/TTS suppressed. Zero-mock live wiring (<code>tests/test_study_live_integration.py</code>) verifies end-to-end propagation of non-zero DSP biomarkers and per-cycle SLM <code>model_tier</code> / <code>confidence</code> / <code>trigger_decision</code> into <code>study_data/observation_windows.jsonl</code>.</li>
+<li><strong>Mandatory Pilot Gate &amp; Analytical Pipeline Ready:</strong>
+<ul>
+<li><code>scripts/check_pilot_gate.py</code>: Pre-recruiting verification gate enforcing real-hardware pilot quality thresholds (<code>face_detected</code>, <code>speech_detected</code>, non-zero vocal fields, distinct tiers, consecutive duplicate rate) on a full 12-minute real-webcam/mic JSONL before external cohorts are recruited.</li>
+<li><code>scripts/analyze_calibration.py</code>: Computes feature distributions (median, IQR, 5th/95th percentiles) across steps, bootstrap Cohen's d effect sizes with 95% CIs, feature separation, and simulates candidate trigger rules (Tier $\ge 1$ vs Tier 2, z-scores, persistence), generating <code>docs/CALIBRATION_REPORT.md</code> and face-free scalar plots. Refuses execution if $N &lt; 3$ without override.</li>
+<li><code>scripts/evaluate_ema.py</code>: Evaluates ground-truth vs system tier accuracy, strictly excluding calibration participants, performing integrity/consent refusal audits, and computing exact agreement %, 1-tier tolerance %, quadratic-weighted Cohen's Kappa ($\kappa_w$), $3 \times 3$ confusion matrices, per-participant breakdown, and safety rates (FPR/FNR) with and without developer participants.</li>
+</ul>
+</li>
+<li><strong>Complete Operational SOP &amp; Traceability Status:</strong> Documented in <a href="STUDY_RUNBOOK.md"><code>docs/STUDY_RUNBOOK.md</code></a>; overall abstract claim verification stands at <strong>7 <code>MET</code> / 3 <code>PARTIALLY MET</code> / 0 <code>NOT MET</code></strong> in <a href="ABSTRACT_TRACEABILITY.md"><code>docs/ABSTRACT_TRACEABILITY.md</code></a> (human AU verification, real-data Tier 2 calibration, and human EMA cohort study remain <code>REQUIRES HUMAN</code>).</li>
 </ul>
 <h3>5.6 Cross-Modal Conflict, Signal Honesty, and Failure Recovery Verification</h3>
 <p>Live empirical benchmarks were executed directly against Google Gemma 4 E2B IT on this machine to verify pattern reasoning, resilience, and failure recovery:</p>
@@ -838,7 +926,7 @@ netstat -ano | findstr 8081
 </ol>
 <h3>7.2 Summary of Contributions and Final Conclusion</h3>
 <p>This project successfully designed, implemented, and empirically validated <strong>Parlor</strong>, an on-device multimodal AI assistant and affective wellness monitoring platform. By combining MediaPipe FaceMesh facial Action Units, real-time vocal acoustic DSP, and qualitative Small Language Model pattern reasoning running on consumer laptop hardware, Parlor addresses the challenge of privacy-preserving, non-invasive workplace wellness computing.</p>
-<p>With a <strong>99.3% full-suite pass rate</strong> (134 passed out of 135 items, 1 skipped by design: <em>&quot;the TTS fixture has finished-sounding falling prosody, which the acoustic classifier correctly reads as complete — real hesitation must be judged live&quot;</em>, with 0 failures across multi-run testing), conversational TTFA of <strong>1.920 s mean / 1.622 s p50 / 3.545 s p95</strong> (loop off) and <strong>1.774 s mean / 1.483 s p50 / 3.419 s p95</strong> (loop on mitigated, with confidence intervals completely overlapping across conditions demonstrating no distinguishable cost on conversational latency), an SLM reasoning latency of <strong>2.14 s mean / 2.45 s p95</strong> on standard prompts and <strong>4.32 s max</strong> on cross-modal conflict reasoning (leaving a 0.68 s safety margin below the 5.0 s budget and 2.77 s margin against the pooled mean), real face extraction of <strong>3.97 ms mean</strong>, vocal DSP of <strong>2.85 ms mean</strong>, local storage consumption of <strong>132.00 KB/hour</strong>, host working set RAM of <strong>2.42 GB</strong> (<code>llama-server</code> 1.84 GB, <code>python</code> 0.61 GB; 5.24 GB commit), complete local network isolation with zero outbound network traffic during operation (weights downloaded once at setup; optional research mode is the only external API feature), and a standardized Human Study Re-Collection Kit (<code>docs/EMA_RECOLLECTION_KIT.md</code>), Parlor establishes that robust, private, and explainable affective AI is achievable on everyday edge computing devices.</p>
+<p>With a <strong>99.3% Run 3 suite pass rate</strong> (151 passed out of 152 items across 27 modules, 0 failed, 1 skipped by design: <em>&quot;the TTS fixture has finished-sounding falling prosody, which the acoustic classifier correctly reads as complete — real hesitation must be judged live&quot;</em>; <code>451 / 453</code> = <code>99.56%</code> runnable passes across 3 consecutive full runs with 1 non-deterministic live-model flake each in <code>test_translation.py</code> on Run 1 and <code>test_elapsed.py</code> on Run 2), conversational TTFA of <strong>1.920 s mean / 1.622 s p50 / 3.545 s p95</strong> (loop off) and <strong>1.774 s mean / 1.483 s p50 / 3.419 s p95</strong> (loop on mitigated, with confidence intervals completely overlapping across conditions demonstrating no distinguishable cost on conversational latency), an SLM reasoning latency of <strong>2.14 s mean / 2.44 s p95</strong> on standard prompts (<code>N=30</code>) and <strong>2.79 s mean / 3.95 s p95 / 4.32 s max</strong> on cross-modal conflict reasoning (<code>N=5</code>, pooled <code>N=35</code>: <strong>2.23 s mean / 2.46 s linear p95 / 4.32 s max</strong>, leaving a 0.68 s safety margin below the 5.0 s budget on worst-case), real face extraction of <strong>3.97 ms mean</strong>, vocal DSP of <strong>2.85 ms mean</strong>, local storage consumption of <strong>132.00 KB/hour</strong>, host working set RAM of <strong>2.42 GB</strong> (<code>llama-server</code> 1.84 GB, <code>python</code> 0.61 GB; 5.24 GB commit), complete local network isolation with zero outbound network traffic during operation (weights downloaded once at setup; optional research mode is the only external API feature), <strong>7 <code>MET</code> / 3 <code>PARTIALLY MET</code></strong> abstract traceability (<code>docs/ABSTRACT_TRACEABILITY.md</code>), and the telemetry-verified Study Mode + mandatory Pilot Gate (<code>scripts/check_pilot_gate.py</code>), Parlor establishes that robust, private, and explainable affective AI is achievable on everyday edge computing devices while rigorously isolating remaining human-cohort validation (<code>REQUIRES HUMAN</code>).</p>
 <hr />
 <h2>8. REFERENCES</h2>
 <ol>

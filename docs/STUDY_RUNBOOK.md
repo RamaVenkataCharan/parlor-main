@@ -75,18 +75,19 @@ This runbook specifies the standard operating procedures (SOP) for running human
 
 ## 5. Pre-Session Sensor Quality Check (~1 Minute)
 
-Before starting the timed protocol, execute the 5-point sensor check:
+Before starting the timed protocol, execute the strict 5-point sensor check (no automatic timeout bypasses exist — the session remains blocked until real camera, AU delta, light, and speech checks pass):
 1. **Camera Active & Visible:** Verify video stream preview is clear and centered.
-2. **Face Detected $\ge 95\%$:** Check that `#qaCheckFace` shows green pass.
+2. **Face Detected $\ge 95\%$:** Check that `#qaCheckFace` shows green pass across real captured frames.
 3. **Action Unit (AU) Movement:**
    - Prompt the participant to relax muscles: *Neutral face*.
    - Prompt: *Knit eyebrows together firmly* $\rightarrow$ observe `AU04 Brow` increase on meter.
    - Prompt: *Squint lower eyelids* $\rightarrow$ observe `AU07 Lid` increase on meter.
    - Prompt: *Smile and stretch lips horizontally* $\rightarrow$ observe `AU20 Lip Stretch` increase on meter.
-4. **Lighting Check:** Verify `#qaCheckLight` shows pass (no extreme underexposure or contrast blowout).
+   - Verified when max AU delta $\ge 0.08$.
+4. **Lighting Check:** Verify `#qaCheckLight` passes real pixel luminance ($\ge 35$) and contrast ($\text{stdDev} \ge 5.0$).
 5. **Acoustic & Speech Check:**
    - Prompt: *Say 'One, two, three, four' in your normal speaking voice.*
-   - Observe `Mic Energy` and verify `#qaCheckSpeech` passes.
+   - Observe `Mic Energy` and verify `#qaCheckSpeech` passes real speech detection. During QA and Protocol steps (including Step 2 Neutral Speech), conversational assistant TTS replies are automatically suppressed (telemetry-only streaming).
 6. Once all checks pass, click **Start 12-Minute Guided Protocol** (`#btnStartProtocol`).
 
 ---
@@ -129,13 +130,28 @@ During the entire protocol, **blinding is automatically active**: affective stat
 1. **Review Session QA Summary:**
    - Confirm Participant Code, Group, Role, and Total Duration (~12–15 min).
    - Verify that all 4 steps recorded $\ge 90\%$ face detection and valid vocal metrics.
-   - Confirm Signal Quality reads `100% Valid (No Dropouts)`.
+   - Confirm Signal Quality displays verified tracked window percentages (never static assumptions).
 2. **Export Anonymized CSV:**
    - Click **Download Anonymized CSV** (`#btnSummaryExportCsv`).
    - Files are also stored locally in `study_data/observation_windows.jsonl` and `study_data/ema_responses.jsonl`.
 3. **Participant Withdrawal (If Requested):**
    - If the participant requests withdrawal at any point, click **Withdraw Participant & Erase Data** (`#btnSummaryWithdraw`).
    - The system permanently deletes all windows, survey responses, and registry entries for that code, and outputs a confirmation toast.
+
+### 7.5 Mandatory Pilot Gate (Before Recruiting External Participants)
+**`REQUIRES HUMAN`:** Sit **1 full 12-minute pilot session** on a team member in front of the real webcam and microphone, then execute the automated pilot quality gate:
+```powershell
+python scripts/check_pilot_gate.py
+```
+The gate inspects `study_data/observation_windows.jsonl` and `ema_responses.jsonl` and **fails loudly (exit code 1)** unless ALL thresholds pass:
+- **Completeness:** $\ge 100$ windows logged, all 4 steps (`rest`, `speech`, `stressor`, `recovery`) covered, and 4 EMA surveys logged.
+- **Face Detection:** $\ge 90\%$ of windows with `face_detected == True`.
+- **Speech Detection:** $\ge 12\%$ overall AND $\ge 45\%$ during Step 2 (`speech`).
+- **Non-Zero Vocal Biomarkers:** $\ge 85\%$ of `speech_detected` windows contain `pitch_hz > 0` plus at least 2 non-zero stability/pace metrics (`jitter_pct`, `shimmer_pct`, `steadiness`, `speech_pace`), and $\ge 12\%$ overall.
+- **Assessment Variance:** $\ge 2$ distinct valid `model_tier` values seen and `insufficient_signal` fraction $\le 15\%$.
+- **Uniqueness:** $\le 25\%$ consecutive duplicated feature rows.
+
+Do **NOT** recruit external participants until `python scripts/check_pilot_gate.py` exits `0` (`[PILOT GATE PASSED]`).
 
 ---
 

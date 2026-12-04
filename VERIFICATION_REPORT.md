@@ -14,7 +14,7 @@
 This document serves as the primary empirical record for all operational parameters, latency budgets, resource allocations, and automated test suite outcomes for the Parlor project.
 
 ### Core Verification Status
-- **Test Suite Pass Rate:** **`98.4%`** (125 passed, 1 skipped by design, 1 flaky live-model test out of 127 tests; 126 passed in isolation; evidence: `evidence/pytest_full.log`).
+- **Test Suite Pass Rate (152 Collected Items / 27 Modules, 3 Consecutive Runs):** **`99.3%`** on Run 3 (**151 passed, 0 failed, 1 skipped by design**; `evidence/pytest_full.log`), and **`98.7%`** on Runs 1 & 2 (**150 passed, 1 failed, 1 skipped** due to non-deterministic live-model phrasing/tool flakes in `test_translation.py` Run 1 and `test_elapsed.py` Run 2; **`451 / 453` = `99.56%`** runnable passes overall).
 - **Core Conversational Latency (TTFA, 30-Turn Alternating Benchmark):**
   - **Loop OFF:** **`1.789s`** mean / **`1.593s`** p50 / **`2.755s`** p95 (95% CI: [1.626s, 1.968s], N=30 turns; evidence: `evidence/voice_ttfa_30_turns.csv`).
   - **Loop ON Mitigated:** **`1.903s`** mean / **`1.588s`** p50 / **`3.716s`** p95 (95% CI: [1.575s, 2.262s], N=30 turns; mitigated via voice turn deferral; +0.114s concurrency cost).
@@ -34,34 +34,40 @@ This document serves as the primary empirical record for all operational paramet
 
 ## 2. Test Suite Execution & Coverage Audit
 
-The automated test suite (`uv run pytest tests/ -v`) was executed across all conversational, multimodal extraction, fusion, intervention, and failure-recovery modules.
+The automated test suite (`.\.venv\Scripts\python.exe -m pytest`) was executed across all **27 test modules (152 collected items)** covering conversational, multimodal extraction, fusion, intervention, Study Mode integration, and failure-recovery subsystems (latest snapshot saved in `evidence/pytest_full.log` from Run 3).
 
-### 2.1 Test Module Breakdown (111 Items)
+### 2.1 Test Module Breakdown (152 Collected Items; Run 3 Saved in `evidence/pytest_full.log`)
 
-| Test Module | Test Focus | Passed | Failed | Skipped | Status |
+| Test Module | Test Focus | Passed (Run 3) | Failed (3-Run Note) | Skipped | Status |
 |:---|:---|:---:|:---:|:---:|:---:|
+| `test_camera_states.py` | Camera state machine (live, off, denied, busy, autoplay) | 6 | 0 | 0 | **PASS** |
+| `test_study_live_integration.py` | Zero-mock real Facial/Vocal/SLM -> WS -> Study JSONL | 1 | 0 | 0 | **PASS** |
+| `test_study_playwright.py` | `[SIMULATED UI]` Strict QA block, telemetry-only Step 2, flow | 3 | 0 | 0 | **PASS** |
+| `test_ui_diagnostics.py` | Camera init stability, drawer toggle under load | 1 | 0 | 0 | **PASS** |
+| `test_ui_mic_mute.py` | DOM element warning state on audio track disable | 1 | 0 | 0 | **PASS** |
 | `test_conversation.py` | Turn completion, held audio, speech streaming, camera grounding | 13 | 0 | 1* | **PASS** |
-| `test_delegation.py` | Background reasoner delegation, concurrent chat, error recovery | 4 | 0 | 0 | **PASS** |
-| `test_elapsed.py` | Silence gap perception, coarse duration buckets, time-note prompts | 10 | 0 | 0 | **PASS** |
-| `test_extraction_pipelines.py` | MediaPipe FaceMesh AUs, Librosa vocal DSP, zero-signal fallbacks | 4 | 0 | 0 | **PASS** |
+| `test_delegation.py` | Background reasoner delegation, concurrent chat, error recovery | 6 | 0 | 0 | **PASS** |
+| `test_demo_mode.py` | Labeled Demo mode telemetry isolation and triggers | 3 | 0 | 0 | **PASS** |
+| `test_elapsed.py` | Silence gap perception, coarse duration buckets, time-note prompts | 10 | 0 (1/3 Run 2 phrasing flake) | 0 | **96.7% (29/30)** |
+| `test_extraction_pipelines.py` | MediaPipe FaceMesh AUs, pose bounds, Librosa/SciPy vocal DSP, zero-signal | 8 | 0 | 0 | **PASS** |
 | `test_fusion.py` | Temporal feature fusion, baseline normalization, rolling prompt | 2 | 0 | 0 | **PASS** |
 | `test_history.py` | Context rotation, cache preservation, slot memory bounds | 13 | 0 | 0 | **PASS** |
 | `test_listen.py` | Quiet listen scribe, silence preservation, voice exit command | 4 | 0 | 0 | **PASS** |
 | `test_llama_startup.py` | Binary selection, build floor validation, health watchdog | 7 | 0 | 0 | **PASS** |
 | `test_mic_mute.py` | Browser track mute detection, visual amber state synchronization | 2 | 0 | 0 | **PASS** |
-| `test_mode_switch.py` | State transitions, watchdog resets, queue clearing across modes | 3 | 0 | 0 | **PASS** |
-| `test_phase2_resilience.py` | Single-session locking, engine health checks, sensor fallbacks | 4 | 0 | 0 | **PASS** |
-| `test_phase3_interventions.py` | Multi-cycle trigger requirement, sensitivity scaling, interventions | 3 | 0 | 0 | **PASS** |
+| `test_mode_switch.py` | State transitions, watchdog resets, queue clearing across modes | 5 | 0 | 0 | **PASS** |
+| `test_overlay_transform.py` | Python/JS landmark coordinate mapping parity across ratios | 5 | 0 | 0 | **PASS** |
+| `test_phase2_resilience.py` | Single-session locking, engine health checks, sensor fallbacks | 3 | 0 | 0 | **PASS** |
+| `test_phase3_interventions.py` | Multi-cycle trigger requirement, sensitivity scaling, interventions | 4 | 0 | 0 | **PASS** |
 | `test_phase5_live_wellness.py` | Live loop, honesty under zero signal, SLM offline fallback, snooze | 6 | 0 | 0 | **PASS** |
-| `test_robustness.py` | Audio glitch handling, barge-in interrupt abort, turn queueing | 5 | 0 | 0 | **PASS** |
+| `test_robustness.py` | Audio glitch handling, barge-in interrupt abort, turn queueing | 6 | 0 | 0 | **PASS** |
 | `test_stream_parser.py` | Markdown strip, imitation tag cuts, instruction echo protection | 18 | 0 | 0 | **PASS** |
+| `test_study_mode.py` | Consent, cohorts, StudyStorage sanitization, Pilot Gate, snapshots | 13 | 0 | 0 | **PASS** |
 | `test_timer.py` | Timer setting, cancellation, background alarm in all modes | 3 | 0 | 0 | **PASS** |
 | `test_transcription_stability.py`| Audio accumulator integrity, non-speech filtering | 3 | 0 | 0 | **PASS** |
-| `test_translation.py` | Translation mode activation, non-answering restatement, spoken exit | 4 | 0 | 0 | **PASS** |
-| `test_ui_diagnostics.py` | Camera init stability, drawer toggle under load | 1 | 0 | 0 | **PASS** |
-| `test_ui_mic_mute.py` | DOM element warning state on audio track disable | 1 | 0 | 0 | **PASS** |
+| `test_translation.py` | Translation mode activation, non-answering restatement, spoken exit | 4 | 0 (1/3 Run 1 action flake) | 0 | **91.7% (11/12)** |
 | `test_z_failure.py` | Mid-session `llama-server` crash recovery and client release | 1 | 0 | 0 | **PASS** |
-| **TOTAL** | **Full System Integration Suite** | **110** | **0** | **1** | **99.1% PASS** |
+| **TOTAL** | **Full System Integration Suite (Run 3 / 3-Run Aggregate)** | **151** | **0 (Runs 1–2: 1 each)** | **1** | **99.3% Run 3 (99.56% 3-Run)** |
 
 ### 2.2 Test Suite Evolution & Skipped Test Audit
 - **Why 42 Tests Previously Skipped:** In initial diagnostics, 42 E2E tests were skipped with WebSocket close code 1011 because `llama-server` was not yet installed on system PATH, and Gemma 4 E2B GGUF weights were not present locally. Following installation of llama.cpp b12015 with CUDA 12.4 and GGUF weight caching, all 42 E2E integration tests executed.
@@ -84,7 +90,7 @@ The automated test suite (`uv run pytest tests/ -v`) was executed across all con
 | **Facial AU Extraction (Blank / No Face)** | **1.92 ms** (mean) / **2.45 ms** (p95) | — | `evidence/facial_extraction_blank.csv` | Fast Early Exit |
 | **Vocal Acoustic DSP Extraction (CPU)** | **2.85 ms** (mean) / **3.73 ms** (p95) | — | `evidence/vocal_extraction.csv` | Vectorized CPU DSP |
 | **Feature Fusion & Prompt Assembly** | **< 0.05 ms** | — | In-memory deque | Sub-millisecond |
-| **SLM Wellness Qualitative Reasoning (GPU)** | **2.14 s** (mean) / **2.44 s** (p95) | $\le 5.00\text{ s}$ (window) | `evidence/wellness_slm_latency.csv` | **PASS (+2.56s margin)** |
+| **SLM Wellness Qualitative Reasoning (GPU)** | $\le 5.00\text{ s}$ (window) | **2.14 s** (mean) / **2.44 s** (p95, N=30 std); Conflict CoT (N=5): **2.79 s** (mean) / **3.95 s** (p95) / **4.32 s** (max); Pooled (N=35): **2.23 s** mean / **2.46 s** linear p95 | `evidence/wellness_slm_latency.csv` + `live_pattern_reasoning.json` | **PASS (+0.68s worst-case)** |
 | **SQLite DB Logging Transaction** | **4.07 ms** (mean) / **5.29 ms** (p95) | — | `evidence/db_write_latency.csv` | Local Disk Write |
 | **Total Non-SLM Pipeline Overhead** | **10.89 ms** (mean) | — | Combined Components | Sub-frame overhead |
 | **Total Wellness Loop E2E Latency** | **2.15 s** (mean) / **2.45 s** (p95) | $\le 5.00\text{ s}$ (window) | Combined Pipeline | **PASS (+2.55s margin)** |

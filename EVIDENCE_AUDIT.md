@@ -22,8 +22,8 @@
 | **Database Write Latency (SQLite)** | 2.57 ms (carried-over) | **4.07 ms (mean) / 5.29 ms (p95)** | `evidence/db_write_latency.csv` | `measure_extraction.py` (N=100) | **CHANGED (VERIFIED)** |
 | **Total Non-SLM Pipeline Overhead** | ~35 ms (estimated) | **10.89 ms mean** (Face 3.97 + Vocal 2.85 + DB 4.07) | CSVs in `evidence/` | Direct sum of verified module means | **VERIFIED** |
 | **SLM Wellness Latency (Standard Prompts, GPU)** | 2.76 s (carried-over) | **2.14 s (mean) / 2.44 s (p95) / 2.45 s (max)** | `evidence/wellness_slm_latency.csv` | `measure_wellness_slm.py` (N=30) | **CHANGED (VERIFIED)** |
-| **SLM Wellness Latency (Conflict CoT, GPU)** | Not specified | **2.79 s (mean) / 4.32 s (max)** | `evidence/live_pattern_reasoning.json` | Extended CoT reasoning (N=5) | **VERIFIED** |
-| **SLM Latency Pooled Envelope (N=35)** | Not reported | **2.23 s (mean) / 2.49 s (p95) / 4.32 s (max)** | `wellness_slm_latency.csv` + `live_pattern_reasoning.json` | Combined across all conditions | **VERIFIED** |
+| **SLM Wellness Latency (Conflict CoT, GPU)** | Not specified | **2.79 s (mean) / 3.95 s (p95) / 4.32 s (max)** | `evidence/live_pattern_reasoning.json` | Extended CoT reasoning (N=5) | **VERIFIED** |
+| **SLM Latency Pooled Envelope (N=35)** | Not reported | **2.23 s (mean) / 2.46 s (linear p95; 2.49 s upper) / 4.32 s (max)** | `wellness_slm_latency.csv` + `live_pattern_reasoning.json` | Standard (N=30) + Conflict CoT (N=5) | **VERIFIED** |
 | **SLM 5.0s Window Margin (Worst-Case Conflict)**| 1.88 s | **+0.68 s (5.0s - 4.32s max)** | `live_pattern_reasoning.json` | Margin under worst observed deliberation | **VERIFIED** |
 | **SLM 5.0s Window Margin (Pooled Mean)** | 1.88 s | **+2.77 s (5.0s - 2.23s mean)** | `wellness_slm_latency.csv` | Standard operational margin | **VERIFIED** |
 | **Voice TTFA (Loop OFF, Mean)** | 0.781 s (isolated) | **1.920 s (mean) / 1.622 s (p50) / 3.545 s (p95)** | `evidence/voice_ttfa_30_turns.csv` | `measure_voice_ttfa_30.py` (N=30, CI: [1.66s, 2.21s]) | **CHANGED (VERIFIED)** |
@@ -37,12 +37,14 @@
 | **Host Working Set Memory (RAM)** | ~4.2 GB (unverified) | **2.42 GB working set (5.24 GB commit)** | `evidence/ram_working_set.txt` | `measure_storage_and_ram.py` via Get-Process | **CHANGED (VERIFIED)** |
 | **Bibliographic Citation Audit** | Baumel (2019) & Eysenbach (2005) | **Verified full DOI/PMID/Abstract** | `evidence/citation_verification.txt` | JMIR verified records | **VERIFIED** |
 | **Outbound Network Telemetry** | No outbound network traffic during operation; weights are downloaded once at setup; Research Mode is opt-in and is the only feature that can call an external API. | **0 outbound sockets (0.00 KB)** | `evidence/netstat_outbound.txt` | `netstat -ano` audit; local loopback boundary (`127.0.0.1`) | **VERIFIED** |
-| **Test Suite Passed** | 69 passed, 42 skipped | **134 passed out of 135 items, 1 skipped by design, 0 failed** (134/135 passed consistently across consecutive runs; earlier checkpoints: 111, 115, 125, 128 passed) | `evidence/pytest_full.log` | `pytest` | **CHANGED (VERIFIED)** |
+| **Test Suite Passed (3 Full Runs of 152 Items)** | 69 passed, 42 skipped | **Run 3: 151 passed, 0 failed, 1 skipped (99.3%)**; Runs 1–2: **150 passed, 1 failed, 1 skipped** (`451 / 453` runnable passes = 99.56%; earlier checkpoints: 111, 115, 125, 134 passed) | `evidence/pytest_full.log` | `pytest` | **CHANGED (VERIFIED)** |
+| **Abstract Claims Traceability** | 10 claims unverified | **7 `MET` / 3 `PARTIALLY MET` / 0 `NOT MET`** (gaps: Claim 2 human AU check, Claim 4 human EMA, Claim 7 real calibration) | `docs/ABSTRACT_TRACEABILITY.md` | Verified code/tests vs `REQUIRES HUMAN` gaps | **VERIFIED** |
+| **Study Pilot Gate & Telemetry Wiring** | Mock-backed tests only | Zero-mock live test (`test_study_live_integration.py`) + strict Pilot Gate script | `scripts/check_pilot_gate.py` | 12-min real-webcam/mic pilot still `REQUIRES HUMAN` | **READY (PILOT PENDING)** |
 | **Pytest Skip Reason** | "prosody" / "CUDA" | **"the TTS fixture has finished-sounding falling prosody, which the acoustic classifier correctly reads as complete — real hesitation must be judged live"** | `tests/test_conversation.py:68` | Exact raw skip reason from `pytest -rs` | **VERIFIED** |
 | **UI Main-Thread Busy Budget** | Not benchmarked | **7.06% main-thread busy** (Budget: < 20.0%, 0 long tasks > 50ms) | `evidence/ui/PERFORMANCE_REPORT.md` | 60s CDP performance trace (`record_performance_trace.py`) | **VERIFIED** |
 | **UI Design System & Tokens** | Inconsistent 10-12px | **16px body type scale, tabular-nums, 0 outer scrollbar, 0 external leaks** | `scripts/verify_design_system.py` | Playwright automated audit | **VERIFIED** |
 | **Gemma 4 E2B Quantization Agreement**| 91.4% (Q4_K_M vs FP16) | **NOT MEASURED** | Local disk contains only Q4_0 | FP16 unquantized weights not present locally | **NOT MEASURED** |
-| **Ground-Truth Human EMA Agreement** | 77.8% exact / 100% 1-tier | **NOT YET COLLECTED** | `shared_state/ema_records.json` | Toolkit ready (`evaluate_ema.py` & `ema_collector.py`) | **NOT YET COLLECTED / REQUIRES HUMAN** |
+| **Ground-Truth Human EMA Agreement** | 77.8% exact / 100% 1-tier | **NOT YET COLLECTED** (`shared_state/ema_validation_trials.json` untracked via `git rm`) | `study_data/` (local-only, empty) | Study Mode + `check_pilot_gate.py` + `evaluate_ema.py` ready | **NOT YET COLLECTED / REQUIRES HUMAN** |
 | **Live Demonstration Video (.mp4)** | Claimed in submission | **REQUIRES HUMAN** | Script in `DEMO_SCRIPT.md` | Human recording with webcam/mic required | **REQUIRES HUMAN** |
 
 ---
@@ -108,7 +110,7 @@
      - **Real Audio Spectrum Telemetry:** Wired `AnalyserNode.getByteFrequencyData` to drive both the primary glowing wave canvas and the diagnostics `#voiceSparkline`, rendering flat idle baselines when silent or muted.
      - **100dvh Layout & Zero Outer Scrollbar:** Refactored CSS to enforce dynamic viewport sizing (`height: calc(100dvh - 60px)`, `overflow: hidden`) with zero outer scrollbar at $1440 \times 900$, verified via automated Playwright headless audit (`scripts/verify_ui_and_capture_evidence.py`).
      - **Zero External Network Requests:** Enforced 100% on-device execution with zero external CDN/font calls, tracked dynamically via `PerformanceObserver`.
-     - **Regression Suite:** Total test suite expanded to 127 items with 125 passed, 1 skipped (prosody fixture), and 1 flaky live-model test documented (`test_translation.py`).
+     - **Latest Full Regression Runs (152 Collected Items Across 27 Modules):** Expanded from 127 and 135 items to 152 items covering zero-mock live Study Mode wiring (`test_study_live_integration.py`), strict non-timeout QA & telemetry suppression (`test_study_playwright.py`), and Pilot Gate unit checks (`test_study_mode.py`). Across 3 consecutive full runs: Run 1 = `150 passed, 1 failed, 1 skipped` (`test_translation.py::test_spoken_command_exits_translation`), Run 2 = `150 passed, 1 failed, 1 skipped` (`test_elapsed.py::test_time_note_reaches_model`), Run 3 = `151 passed, 0 failed, 1 skipped` (`evidence/pytest_full.log`). Total `451/453` runnable executions passed (`99.56%`). All Study Mode, extraction, wellness, and UI suites passed `3/3` (`100%`).
 
 ---
 

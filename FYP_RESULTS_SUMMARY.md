@@ -22,10 +22,10 @@ All metrics were evaluated on the host workstation (**Intel Core i5-13450HX, NVI
 | **Facial AU Extraction (Blank / No Face)** | — | **$1.92\,\text{ms}$** (p95: $2.45\,\text{ms}$, N=100) | Literature est | Early exit when no face detected |
 | **Vocal Acoustic DSP (F0, Jitter, Shimmer, Tension)**| — | **$2.85\,\text{ms}$** (p95: $3.73\,\text{ms}$, N=100) | Literature est: ~24.1 ms | Fast vectorized CPU DSP (`evidence/vocal_extraction.csv`) |
 | **SQLite Longitudinal Store Logging** | — | **$4.07\,\text{ms}$** (p95: $5.29\,\text{ms}$, N=100) | Literature est | Local synchronous write (`evidence/db_write_latency.csv`) |
-| **SLM Wellness Qualitative Reasoning (GPU)** | $\le 5.00\,\text{s}$ (window) | **$2.14\,\text{s}$** mean (p95: $2.42\,\text{s}$, N=30) | Literature est: ~4.15 s | **PASS** (+2.58s margin within 5.0s window) |
+| **SLM Wellness Qualitative Reasoning (GPU)** | $\le 5.00\,\text{s}$ (window) | Standard ($N=30$): **$2.14\,\text{s}$** mean (p95: $2.44\,\text{s}$, max: $2.45\,\text{s}$); Conflict CoT ($N=5$): **$2.79\,\text{s}$** mean (p95: $3.95\,\text{s}$, max: $4.32\,\text{s}$); Pooled ($N=35$): **$2.23\,\text{s}$** mean (linear p95: $2.46\,\text{s}$) | Literature est: ~4.15 s | **PASS** (+0.68s worst-case margin) |
 | **Peak GPU VRAM Consumption** | — | **$3.90\,\text{GB}$** (3991 MB / 6141 MB) | N/A (Shared RAM) | Fully resident within 6GB VRAM (`evidence/vram_cpu_usage.log`) |
 | **Outbound Data Transmission (Privacy Audit)** | **$0.0\,\text{KB}$** | **$0.00\,\text{KB}$** (0 outbound sockets) | $0.00\,\text{KB}$ | **PASS** (100% on-device isolation, `evidence/netstat_outbound.txt`) |
-| **Automated Test Suite Pass Rate** | — | **125 / 127 Passed** (1 skipped by design, 1 flaky live-model test; 126 in isolation) | N/A | **PASS** (`evidence/pytest_full.log`) |
+| **Automated Test Suite Pass Rate (152 Items)** | — | **Run 3: 151 / 152 Passed (0 failed, 1 skipped by design)**; Runs 1–2: **150 / 152 Passed** (`451 / 453` runnable passes = 99.56% across 3 runs) | N/A | **PASS on Run 3** (`evidence/pytest_full.log`) |
 
 > [!NOTE]
 > Raspberry Pi 5 figures represent published literature estimates from Phase 0 feasibility modeling; no Raspberry Pi hardware was deployed or benchmarked in this project.
@@ -57,7 +57,7 @@ All metrics were evaluated on the host workstation (**Intel Core i5-13450HX, NVI
 > **Human Ground-Truth Accuracy Status:** **`NOT YET COLLECTED — REQUIRES HUMAN STUDY`**  
 > Earlier reported figures (77.8% exact / 100% one-tier agreement) were generated using a synthetic simulation harness (`scripts/run_ema_validation.py`) and have been **expunged from all submission documents**.
 
-The standardized collection harness (`scripts/ema_collector.py`), audit-grade evaluation tool (`scripts/evaluate_ema.py`), and experimental protocol (`docs/EMA_RECOLLECTION_KIT.md`) are complete and validated using a toy verification dataset (`shared_state/toy_ema_records.json`). The protocol is ready for human data collection ($\ge 8$ participants) prior to viva.
+The consent-first **Study Mode** runner (`Settings` -> `Study Mode`), mandatory **Pilot Gate** (`scripts/check_pilot_gate.py`), calibration analysis tool (`scripts/analyze_calibration.py`), audit-grade evaluation tool (`scripts/evaluate_ema.py`), and operational SOP (`docs/STUDY_RUNBOOK.md` / `docs/EMA_RECOLLECTION_KIT.md`) are complete and validated zero-mock (`tests/test_study_live_integration.py`). Abstract traceability stands at **7 `MET` / 3 `PARTIALLY MET`** (`docs/ABSTRACT_TRACEABILITY.md`). Human data collection ($\ge 8$ participants) awaits execution of one real-webcam/mic 12-minute pilot passing `check_pilot_gate.py`.
 
 ---
 

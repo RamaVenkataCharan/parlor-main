@@ -6,6 +6,7 @@ build/
 dist/
 *.zip
 shared_state/latest_features.json
+shared_state/ema_validation_trials.json
 shared_state/*.json
 wheels/
 *.egg-info

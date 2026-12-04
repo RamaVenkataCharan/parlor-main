@@ -1,34 +1,49 @@
-============================= test session starts =============================
+﻿============================= test session starts =============================
 platform win32 -- Python 3.12.13, pytest-9.1.1, pluggy-1.6.0
 rootdir: C:\Users\ramav\Documents\PROJECTS\parlor\parlor-main-main
 configfile: pyproject.toml
 testpaths: tests
 plugins: anyio-4.13.0, platformdirs-4.14.2, base-url-2.1.0, cov-7.1.0, playwright-0.8.0
-collected 135 items
+collected 152 items
 
-tests\test_camera_states.py ......                                       [  4%]
-tests\test_ui_diagnostics.py .                                           [  5%]
-tests\test_ui_mic_mute.py .                                              [  5%]
-tests\test_conversation.py .............s                                [ 16%]
-tests\test_delegation.py ......                                          [ 20%]
-tests\test_demo_mode.py ...                                              [ 22%]
-tests\test_elapsed.py ..........                                         [ 30%]
-tests\test_extraction_pipelines.py ........                              [ 36%]
-tests\test_fusion.py ..                                                  [ 37%]
-tests\test_history.py .............                                      [ 47%]
-tests\test_listen.py ....                                                [ 50%]
-tests\test_llama_startup.py .......                                      [ 55%]
-tests\test_mic_mute.py ..                                                [ 57%]
-tests\test_mode_switch.py .....                                          [ 60%]
-tests\test_overlay_transform.py .....                                    [ 64%]
-tests\test_phase2_resilience.py ...                                      [ 66%]
-tests\test_phase3_interventions.py ....                                  [ 69%]
-tests\test_phase5_live_wellness.py ......                                [ 74%]
-tests\test_robustness.py ......                                          [ 78%]
-tests\test_stream_parser.py ...................                          [ 92%]
+tests\test_camera_states.py ......                                       [  3%]
+tests\test_study_live_integration.py .                                   [  4%]
+tests\test_study_playwright.py ...                                       [  6%]
+tests\test_ui_diagnostics.py .                                           [  7%]
+tests\test_ui_mic_mute.py .                                              [  7%]
+tests\test_conversation.py ...s..........                                [ 17%]
+tests\test_delegation.py ......                                          [ 21%]
+tests\test_demo_mode.py ...                                              [ 23%]
+tests\test_elapsed.py ..........                                         [ 29%]
+.\.venv\Scripts\python.exe : W0000 00:00:1796387515.966532   17416 inference_feedback_manager.cc:114] Feedback manager 
+requires a model with a single signature inference. Disabling support for feedback tensors.
+At line:1 char:184
++ ... r\parlor-main-main; .\.venv\Scripts\python.exe -m pytest 2>&1 | Out-F ...
++                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (W0000 00:00:179...edback tensors.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+tests\test_extraction_pipelines.py ........                              [ 34%]
+tests\test_fusion.py ..                                                  [ 36%]
+tests\test_history.py .............                                      [ 44%]
+tests\test_listen.py ....                                                [ 47%]
+tests\test_llama_startup.py .......                                      [ 51%]
+tests\test_mic_mute.py ..                                                [ 53%]
+tests\test_mode_switch.py .....                                          [ 56%]
+tests\test_overlay_transform.py .....                                    [ 59%]
+tests\test_phase2_resilience.py ...                                      [ 61%]
+tests\test_phase3_interventions.py ....                                  [ 64%]
+W0000 00:00:1796387623.049368   23680 inference_feedback_manager.cc:114] Feedback manager requires a model with a 
+single signature inference. Disabling support for feedback tensors.
+W0000 00:00:1796387623.064212   14352 inference_feedback_manager.cc:114] Feedback manager requires a model with a 
+single signature inference. Disabling support for feedback tensors.
+tests\test_phase5_live_wellness.py ......                                [ 68%]
+tests\test_robustness.py ......                                          [ 72%]
+tests\test_stream_parser.py ..................                           [ 84%]
+tests\test_study_mode.py .............                                   [ 92%]
 tests\test_timer.py ...                                                  [ 94%]
-tests\test_transcription_stability.py ...                                [ 97%]
-tests\test_translation.py ....                                           [100%]
+tests\test_transcription_stability.py ...                                [ 96%]
+tests\test_translation.py ....                                           [ 99%]
 tests\test_z_failure.py .                                                [100%]
 
 ============================== warnings summary ===============================
@@ -38,11 +53,10 @@ tests\test_z_failure.py .                                                [100%]
 <frozen importlib._bootstrap>:488
   <frozen importlib._bootstrap>:488: DeprecationWarning: Type google._upb._message.ScalarMapContainer uses PyType_Spec with a metaclass that has custom tp_new. This is deprecated and will no longer be allowed in Python 3.14.
 
+tests/test_study_live_integration.py::test_live_wellness_to_study_logger_zero_mocks[chromium]
 tests/test_extraction_pipelines.py::test_frontal_face_pose_within_bounds
   C:\Users\ramav\Documents\PROJECTS\parlor\parlor-main-main\.venv\Lib\site-packages\google\protobuf\symbol_database.py:55: UserWarning: SymbolDatabase.GetPrototype() is deprecated. Please use message_factory.GetMessageClass() instead. SymbolDatabase.GetPrototype() will be removed soon.
     warnings.warn('SymbolDatabase.GetPrototype() is deprecated. Please '
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-=========================== short test summary info ===========================
-SKIPPED [1] tests\test_conversation.py:348: the TTS fixture has finished-sounding falling prosody, which the acoustic classifier correctly reads as complete — real hesitation must be judged live
-======================= 134 passed, 1 skipped in 85.34s =======================
+=========== 151 passed, 1 skipped, 4 warnings in 641.39s (0:10:41) ============

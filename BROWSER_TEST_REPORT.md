@@ -20,10 +20,10 @@ Every user interface state, network exchange, performance envelope, and edge con
 | **B5** | Single-Session Concurrency | WebSocket Lifecycle & Close Codes | `evidence/browser/single_session.log`<br>`evidence/browser/single_session_rejected.png` | **PASS** | Tab 1 connects cleanly; Tab 2 rejected with WebSocket Code 4001 and explicit rejection banner. Closing Tab 1 enables immediate reconnection without reconnect loops. |
 | **B6** | Server Failure & Watchdog | Process Diagnostics & CDP Screenshots | `evidence/browser/server_failure_recovery.log`<br>`evidence/browser/llama_down_ui.png` | **PASS** | Terminated `llama-server.exe` mid-session; UI remained responsive without freezing. Measured 3 watchdog respawn trials: 6.89s, 5.86s, 5.89s (mean **6.21 s**). |
 | **B7** | Intervention Card Live-Model Drive | DOM Inspection, Web Audio, & CDP Trace | `evidence/browser/b7_card_live_model_trace.json`<br>`evidence/browser/card_rendered.png`<br>`evidence/browser/card_why_expanded.png`<br>`evidence/browser/card_exercise_started.png`<br>`evidence/browser/card_muted.png`<br>`evidence/browser/card_snoozed.png`<br>`evidence/browser/card_cooldown_blocked.png` | **PASS** | Driven end-to-end via 3 consecutive cycles of Vector `B07_V10` through live Gemma 4 E2B inference. Verified card rendering, driver chips, accordion reasoning expansion, interactive 2-min box breathing UI, mute chime suppression, snooze 10m, sensitivity switching, and cooldown blocking. |
-| **B8** | Performance & 4x CPU Throttle | Performance Panel & `Emulation.setCPUThrottlingRate` | `evidence/browser/performance_5turns.json`<br>`evidence/browser/performance_throttled.json` | **PASS (SIMULATED: automated turns)** | Automated 5-turn session: 0 long tasks (>50ms), mean 60.2 FPS, JS Heap 7.11 MB. Under 4x CPU throttle: 0 long tasks, mean 60.0 FPS, zero frame drops below 30 FPS. |
+| **B8** | Performance, 10-Min Trace & 4x Throttle | Performance Panel & CDP `Tracing` / `Emulation.setCPUThrottlingRate` | `evidence/browser/performance_5turns.json`<br>`evidence/browser/perf_10min_summary.json`<br>`evidence/ui/PERFORMANCE_REPORT.md` | **PASS (SIMULATED: automated turns)** | 5-turn session: 0 long tasks, 60.2 FPS (4x throttle: 60.0 FPS). Live 600 s (10-min) CDP trace (`run_devtools_perf_suite.py`): **16.42% main-thread busy**, 1 steady long task (`56.0ms`), **+0.00 MB JS heap delta** (`9.54MB->9.54MB`), **30.0 FPS**, 0 console errors, 0 external HAR requests. |
 | **B9** | Client Storage & Zero-Leak Audit | Application Panel (`Storage`, `IndexedDB`) | `evidence/browser/application_storage_audit.json` | **PASS** | Zero bytes (0.00 KB) of biometric markers, raw audio, or video buffers retained in `localStorage`, `sessionStorage`, `IndexedDB`, or `CacheStorage`. |
 | **B10** | Permissions & Edge Cases | CDP Browser Permissions & WebRTC | `evidence/browser/permissions_audit.log`<br>`evidence/browser/permission_camera_denied.png`<br>`evidence/browser/permission_mic_denied.png`<br>`evidence/browser/permission_camera_busy.png` | **PASS (SIMULATED: automated CDP permissions)** | Camera denied, mic denied, and camera busy (`NotReadableError`) handled with explicit, actionable UI feedback without hanging via automated CDP permission manipulation. Physical camera unplug mid-session marked **REQUIRES HUMAN** with viva verification protocol. |
-| **B11** | Responsive, Accessibility & Lighthouse | Viewport Emulation, Accessibility Tree & Lighthouse CLI | `evidence/browser/viewport_desktop.png`<br>`evidence/browser/viewport_mobile.png`<br>`evidence/browser/accessibility_audit.json`<br>`evidence/browser/lighthouse_desktop.json`<br>`evidence/browser/lighthouse_mobile.json` | **PASS (FIXED)** | Verified desktop (1280x800) and mobile (375x667) viewports with zero horizontal scroll overflow. Lighthouse: Accessibility 94/100 desktop, 94/100 mobile; Best Practices 78/100 desktop, 79/100 mobile. 11/11 buttons labelled, 2/2 dialog panels ARIA-compliant, `:focus-visible` active, global `Escape` key dismissal. |
+| **B11** | Responsive, Accessibility & Lighthouse | Viewport Emulation, Contrast (`>= 4.5:1`), `>= 12px` Font & Lighthouse CLI | `evidence/ui/state_matrix/` (27 PNGs)<br>`docs/FRONTEND_BINDING_AUDIT.md`<br>`evidence/browser/lighthouse_desktop.json`<br>`evidence/browser/lighthouse_mobile.json` | **PASS (FIXED)** | Verified desktop (`1920x1080`, `1440x900`, `1280x720` zero-clipping, `1024x768`) and mobile (`390x844`) with 0 overflow, 0 text `< 12px`, 0 contrast `< 4.5:1`, `:focus-visible`, and `Escape` dismissal. Lighthouse CLI (`12.8.2`): **100.0/100 Accessibility** (desktop & mobile), **81.0/100** desktop & **82.0/100** mobile Best Practices (2 vendor ONNX Runtime WASM warnings). |
 | **B12** | Repeatable Media Fixtures | Chrome Fake Device Streams | `evidence/media/synthetic_face_test.y4m`<br>`evidence/media/synthetic_speech_test.wav` | **PASS (SIMULATED: fake media fixtures)** | Repeatable synthetic Y4M (320x240 YUV4MPEG2 30 FPS) video and 16kHz WAV speech fixtures generated for automated headless testing (`--use-file-for-fake-video-capture`). Real webcam/mic interactions marked **REQUIRES HUMAN**. |
 
 ---
@@ -151,7 +151,8 @@ Every user interface state, network exchange, performance envelope, and edge con
     - Mean Frame Rate: **60.0 FPS**
     - Frame drops below 30 FPS: **False (0 dropped frames)**
 - **Conclusion:** The single-threaded browser UI maintains a solid 60 FPS visualizer rate even under 4x CPU slowdown, proving that offloading heavy DSP and SLM reasoning to Python and llama.cpp prevents main-thread jank.
-- **Evidence Artifacts:** `evidence/browser/performance_5turns.json`, `evidence/browser/performance_throttled.json`.
+- **10-Minute Live CDP Stability Trace (`run_devtools_perf_suite.py`):** Extended 600 s continuous trace with live virtual camera (`grace_hopper.jpg` + 468 mesh + MediaPipe backend), WebAudio streaming, Diagnostics/Wellness tab switching, and HAR network recording verified **16.42% main-thread busy** (`98.535 s` / `600 s` < 20% budget), **1** steady-state long task (`56.0 ms` max; `2` initial WASM compilation tasks), **9.54 MB -> 9.54 MB** (`+0.00 MB` JS heap delta), stable **740 DOM nodes**, mean **30.0 FPS** (`min 28 FPS`), **0** console/page errors, and **0** external hosts across `10` HAR requests (`evidence/ui/PERFORMANCE_REPORT.md`, `evidence/browser/perf_10min_summary.json`).
+- **Evidence Artifacts:** `evidence/browser/performance_5turns.json`, `evidence/browser/performance_throttled.json`, `evidence/browser/perf_10min_summary.json`, `evidence/ui/PERFORMANCE_REPORT.md`.
 
 ---
 
@@ -184,25 +185,16 @@ Every user interface state, network exchange, performance envelope, and edge con
 ---
 
 ### B11: Responsive Viewport, Accessibility & Lighthouse Audits
-- **Responsive Viewport:**
-  - Desktop Viewport (1280x800): Standard full layout rendered cleanly. Screenshot: `evidence/browser/viewport_desktop.png`.
-  - Mobile Viewport (375x667 portrait): Media queries in `style.css` collapsed drawer panels and intervention cards to full mobile width (`calc(100vw - 24px)`). Checked `document.documentElement.scrollWidth > window.innerWidth`: returned **False** (zero horizontal scroll overflow). Screenshot: `evidence/browser/viewport_mobile.png`.
-- **Keyboard Navigation & Escape Key Dismissal:**
-  - Added `:focus-visible` styling (`outline: 2px solid #38bdf8`) across all interactive elements.
-  - Tab order cleanly cycles through: `#wellnessBtn`, `#diagBtn`, `#cameraToggle`, etc.
-  - Verified global `Escape` key closes both the wellness drawer and active intervention cards.
-- **Accessibility DOM Audit:**
-  - Total Buttons Evaluated: **11**
-  - Unlabelled Buttons: **0**
-  - Dialog Panels: **2** (Both configured with `role="dialog"` and `aria-label`)
-- **Official Google Lighthouse Audit (CLI 12.8.2):**
+- **Responsive Viewports & State Matrix (`B5`):** Verified `1920x1080`, `1440x900`, `1280x720` (explicit zero-clipping & zero horizontal overflow check), `1024x768`, and `390x844` mobile (zero overflow, camera-first stacking) across **27 live and clearly labeled `_simulated` runtime states** (`evidence/ui/state_matrix/`), plus strict element-to-source audit in `docs/FRONTEND_BINDING_AUDIT.md`.
+- **Keyboard Navigation & Design System Audit:** Verified **0** visible text elements `< 12px` and **0** WCAG AA contrast violations (`< 4.5:1`) across all views and modals (`scripts/verify_design_system.py`), `:focus-visible` styling, and global `Escape` dismissal.
+- **Official Google Lighthouse Audit (CLI 12.8.2 on Live Server):**
   - **Desktop Audit (`evidence/browser/lighthouse_desktop.json`):**
-    - **Accessibility Score:** **94 / 100**
-    - **Best Practices Score:** **78 / 100** (Deductions reflect unminified local development source files and local HTTP `127.0.0.1` protocol)
+    - **Accessibility Score:** **100.0 / 100**
+    - **Best Practices Score:** **81.0 / 100** (Only 2 non-perfect audits: vendor `ort-wasm-simd-threaded.mjs` `SharedArrayBuffer` deprecation notice & missing `.map` files in `valid-source-maps`; 0 console errors)
   - **Mobile Audit (`evidence/browser/lighthouse_mobile.json`):**
-    - **Accessibility Score:** **94 / 100**
-    - **Best Practices Score:** **79 / 100**
-- **Evidence Artifacts:** `evidence/browser/viewport_desktop.png`, `evidence/browser/viewport_mobile.png`, `evidence/browser/accessibility_audit.json`, `evidence/browser/lighthouse_desktop.json`, `evidence/browser/lighthouse_mobile.json`.
+    - **Accessibility Score:** **100.0 / 100**
+    - **Best Practices Score:** **82.0 / 100** (Same 2 vendor ONNX Runtime WASM audits)
+- **Evidence Artifacts:** `evidence/ui/state_matrix/` (27 PNGs), `docs/FRONTEND_BINDING_AUDIT.md`, `evidence/browser/accessibility_audit.json`, `evidence/browser/lighthouse_desktop.json`, `evidence/browser/lighthouse_mobile.json`.
 
 ---
 
@@ -230,7 +222,7 @@ Every user interface state, network exchange, performance envelope, and edge con
    - *Fix:* Updated `format_prompt()` to use `.get()` with resilient default fallbacks.
 3. **Missing Mobile Responsive Styles & Focus Rings (Issue B11):**
    - *Problem:* Mobile viewport (375x667) lacked specific media queries for drawer and card overlays. Interactive controls lacked distinct `:focus-visible` rings.
-   - *Fix:* Added `@media (max-width: 640px)` stylesheet rules and prominent `:focus-visible` outline. Added global `Escape` key dismissal. All Lighthouse audits verified (94/100 Accessibility).
+   - *Fix:* Added `@media (max-width: 640px)` / mobile responsive grid rules, prominent `:focus-visible` outline, global `Escape` key dismissal, `>= 12px` typography, and `>= 4.5:1` WCAG AA contrast across all views & modals (`100.0/100` Lighthouse Accessibility on desktop & mobile).
 
 All B1–B12 browser test requirements have been completed, verified with raw DevTools evidence, and archived in the repository.
 

@@ -125,7 +125,7 @@
   - RAM: 16 GB DDR5
 - **Automated Test Suite:**
   - Full regression test suite covering end-to-end conversation, turn gating, delegation, facial/vocal extraction, fusion, and crash resilience.
-  - **Results (3 Consecutive Full Runs of 152 Items / 27 Modules):** **151 Passed out of 152 items, 0 Failed, 1 Skipped by Design** on Run 3 (**99.3% Pass Rate**; `evidence/pytest_full.log`); Runs 1 & 2 achieved **150 Passed, 1 Failed, 1 Skipped** (1 non-deterministic live-model flake each in `test_translation.py` and `test_elapsed.py`), yielding **451 / 453 runnable passes (`99.56%`)** overall.
+  - **Results (3 Consecutive Full Runs of 161 Items / 29 Modules):** **159 Passed, 1 Failed, 1 Skipped** on Runs 1 & 3 (`evidence/pytest_full.log` Run 3), and **158 Passed, 2 Failed, 1 Skipped** on Run 2 (`476 / 480` = **99.17%** runnable passes overall; live-model flakes in `test_translation.py` 10/12, `test_transcription_stability.py` 8/9, `test_elapsed.py` 2/3, while all Study Mode, extraction, wellness, and UI contract suites passed 3/3).
   - *Test Note:* All E2E tests execute live against Gemma 4 E2B; single remaining skip is `test_thinking_pause_is_held` in `tests/test_conversation.py:68` (*"the TTS fixture has finished-sounding falling prosody, which the acoustic classifier correctly reads as complete — real hesitation must be judged live"*).
 
 ---
@@ -143,7 +143,7 @@
 | Wellness SLM Latency (GPU, Conflict CoT, N=5) | **2.79 s mean / 3.95 s p95 / 4.32 s max** (Pooled N=35: 2.23 s mean / 2.46 s linear p95) | $\le 5.0\text{ s}$ (window) | **PASS (+0.68s worst-case)** | `evidence/live_pattern_reasoning.json` |
 | Conversational Turn TTFA (Loop OFF, 30 turns) | **1.920 s mean** (p50: 1.622 s, p95: 3.545 s, CI: [1.66s, 2.21s]) | Baseline isolated voice mode | **MEASURED** | `evidence/voice_ttfa_summary.json` |
 | Conversational Turn TTFA (Loop Mitigated, 30 turns) | **1.774 s mean** (p50: 1.483 s, p95: 3.419 s, CI: [1.51s, 2.08s]) | Interactive threshold $\le 2.00\text{ s}$ | **PASS (No distinguishable cost; CIs overlap)** | `evidence/voice_ttfa_summary.json` |
-| Test Suite Integration (152 Items, 3 Runs) | **151 / 152 Passed (Run 3; 150/152 Runs 1–2; 1 skipped by design)** | `451 / 453` runnable (`99.56%`) | **PASS Run 3 (99.3%)** | `evidence/pytest_full.log` |
+| Test Suite Integration (161 Items, 3 Runs) | **159 / 161 Passed (Runs 1 & 3; 158/161 Run 2; 1 skipped)** | `476 / 480` runnable (`99.17%`) | **VERIFIED (99.17%)** | `evidence/pytest_full.log` |
 | Outbound Network Sockets | **0 (0.00 KB)** | $0.0\text{ KB}$ | **PASS** | `evidence/netstat_outbound.txt` |
 | Peak VRAM (Session) | **3.90 GB** (3991 MB peak) | 6.0 GB capacity | **PASS** | `evidence/vram_cpu_usage.log` |
 | Host Working Set RAM | **2.42 GB** (`llama-server` 1.84 GB + `python` 0.61 GB; 5.24 GB commit) | 16.0 GB capacity | **PASS** | `evidence/ram_working_set.txt` |
@@ -158,7 +158,7 @@
 
 - **Model Quantization Agreement:** Measures prediction similarity between 4-bit and FP16 models. Unquantized FP16 weights were not stored locally for Gemma 4 E2B $\rightarrow$ **NOT MEASURED**.
 - **Human Ground-Truth Agreement:** Evaluates inferred stress against human self-reports. Preliminary reports used synthetic distributions for analysis smoke testing. Empirical human data is formally marked: **`NOT COLLECTED / REQUIRES HUMAN STUDY`**.
-- **Integrated Study Mode & Mandatory Pilot Gate:** Built consent-first UI runner (`Settings` -> `Study Mode`, strict non-timeout QA, Step 2 telemetry-only `1.5 s` streaming, `scripts/check_pilot_gate.py`, `scripts/analyze_calibration.py`, and `scripts/evaluate_ema.py`) ready for real-hardware pilot and $\ge 8$ human participants (`docs/STUDY_RUNBOOK.md`, `7 MET / 3 PARTIALLY MET` in `docs/ABSTRACT_TRACEABILITY.md`).
+- **Integrated Study Mode & Mandatory Pilot Gate:** Built consent-first UI runner (`Settings` -> `Study Mode`, strict non-timeout QA, Step 2 telemetry-only `1.5 s` streaming, `scripts/pilot_check.py` / `scripts/check_pilot_gate.py`, `scripts/analyze_calibration.py`, and `scripts/evaluate_ema.py`) ready for real-hardware pilot and $\ge 8$ human participants (`docs/STUDY_RUNBOOK.md`, `7 MET / 3 PARTIALLY MET` in `docs/ABSTRACT_TRACEABILITY.md`).
 - **Empirical Live Reasoning Proofs:** Verified 10 feature vectors $\times$ 3 repeats (N=30 runs) covering Tier 0, Tier 1, and Tier 2 (`evidence/tier_sweep.csv`); cross-modal conflict reasoning verified live; zero-signal windows reported as `"insufficient signal"` (`evidence/live_zero_signal.json`).
 
 ---
@@ -171,7 +171,7 @@
   - Clean page load in **0.887 s** with 0 console errors.
   - Single-session WebSocket policy (Code 4001 rejects concurrent tab without reconnect loops).
   - Watchdog respawn latency: **6.21 s mean** across 3 mid-session kill trials.
-  - UI frame rate: **60.2 FPS** (1x) and **60.0 FPS** (4x CPU throttle), zero frame drops below 30 FPS.
+  - Extended 10-min (`600 s`) DevTools CDP trace: **16.42% main-thread busy**, `1` steady long task (`56.0 ms`), **+0.00 MB JS heap delta** (`9.54 MB -> 9.54 MB`), mean **30.0 FPS**, **0 console errors**, **0 external HAR hosts**, **100/100 Lighthouse Accessibility**, and **0 text `< 12px` / 0 contrast `< 4.5:1`** (`docs/FRONTEND_BINDING_AUDIT.md`, `evidence/ui/state_matrix/`).
   - Client storage audit: **0.00 KB** biometric data retained in localStorage or IndexedDB.
   - Live model card proof: 3 cycles of Vector B07_V10 $\rightarrow$ Tier 2 card, driver chips, 2-min box breathing UI countdown timer, snooze 10m, mute toggle, sensitivity switching, and cooldown blocking.
 - **Data Ephemerality:** Raw video frames and audio buffers are processed in volatile memory and immediately discarded. Only anonymized scalar feature vectors and clinical reasoning strings are stored in local SQLite.

@@ -141,9 +141,10 @@ During the entire protocol, **blinding is automatically active**: affective stat
 ### 7.5 Mandatory Pilot Gate (Before Recruiting External Participants)
 **`REQUIRES HUMAN`:** Sit **1 full 12-minute pilot session** on a team member in front of the real webcam and microphone, then execute the automated pilot quality gate:
 ```powershell
-python scripts/check_pilot_gate.py
+python scripts/pilot_check.py
+# (alias: python scripts/check_pilot_gate.py)
 ```
-The gate inspects `study_data/observation_windows.jsonl` and `ema_responses.jsonl` and **fails loudly (exit code 1)** unless ALL thresholds pass:
+The gate inspects `study_data/observation_windows.jsonl` and `ema_responses.jsonl` (printing `windows_per_step` and signal fractions) and **fails loudly (exit code 1)** unless ALL thresholds pass:
 - **Completeness:** $\ge 100$ windows logged, all 4 steps (`rest`, `speech`, `stressor`, `recovery`) covered, and 4 EMA surveys logged.
 - **Face Detection:** $\ge 90\%$ of windows with `face_detected == True`.
 - **Speech Detection:** $\ge 12\%$ overall AND $\ge 45\%$ during Step 2 (`speech`).
@@ -151,7 +152,7 @@ The gate inspects `study_data/observation_windows.jsonl` and `ema_responses.json
 - **Assessment Variance:** $\ge 2$ distinct valid `model_tier` values seen and `insufficient_signal` fraction $\le 15\%$.
 - **Uniqueness:** $\le 25\%$ consecutive duplicated feature rows.
 
-Do **NOT** recruit external participants until `python scripts/check_pilot_gate.py` exits `0` (`[PILOT GATE PASSED]`).
+Do **NOT** recruit external participants until `python scripts/pilot_check.py` exits `0` (`[PILOT GATE PASSED]`).
 
 ---
 

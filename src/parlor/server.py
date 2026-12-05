@@ -43,6 +43,7 @@ from dotenv import load_dotenv
 load_dotenv()  # before importing llama — it reads its config at import time
 
 from parlor import actions, db, llama, reasoner, tts
+from parlor.facial import FacialExtractor
 from parlor.study import study_storage, StudyValidationError
 from parlor.modes import MODES
 from parlor.pipeline import (estimate_tokens, pad_tail_silence, prime_cache,
@@ -307,12 +308,16 @@ REASONER_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="reasoner")
 
 STARTUP_ERROR: str | None = None
 ACTIVE_SESSION_WS: WebSocket | None = None
+STUDY_SESSION_ACTIVE: bool = False
 wellness_service: WellnessService | None = None
 
 
 async def dispatch_wellness_intervention(intervention_pkg: dict) -> None:
     """Pushes a triggered micro-intervention over the active client WebSocket."""
-    global ACTIVE_SESSION_WS
+    global ACTIVE_SESSION_WS, STUDY_SESSION_ACTIVE
+    if STUDY_SESSION_ACTIVE and not (intervention_pkg and intervention_pkg.get("is_simulated")):
+        print("[WELLNESS WS] Intervention suppressed during active Study Mode session (blinding active).")
+        return
     if ACTIVE_SESSION_WS is not None:
         try:
             await send_json(ACTIVE_SESSION_WS, {
@@ -377,6 +382,18 @@ async def lifespan(app):
 
 
 app = FastAPI(lifespan=lifespan)
+
+
+@app.middleware("http")
+async def _no_stale_frontend_cache(request: Request, call_next):
+    response = await call_next(request)
+    path = request.url.path
+    if path == "/" or path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+    return response
+
+
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "web" / "static"), name="static")
 
 
@@ -398,6 +415,14 @@ async def get_wellness_baseline():
     if wellness_service:
         return wellness_service.get_baseline_status()
     return {"status": "not used", "calibrated": False, "elapsed_sec": 0, "target_sec": 60}
+
+
+@app.get("/api/wellness/mesh_topology")
+async def get_wellness_mesh_topology():
+    """Expose canonical MediaPipe FaceMesh tessellation and contour edges."""
+    if wellness_service and getattr(wellness_service, "facial_extractor", None):
+        return wellness_service.facial_extractor.get_mesh_topology()
+    return FacialExtractor.get_mesh_topology()
 
 
 # ── Study Mode Endpoints (Calibration & EMA Protocol) ─────────────────────────
@@ -636,6 +661,7 @@ async def _run_session(ws: WebSocket):
     # silence). The gap since it is the "quiet" the time note reports.
     last_activity = {"t": time.time()}
     prompt_tokens = {"last": 0}  # real context size, from llama-server usage
+    study_active = False
 
     def floor_busy() -> bool:
         """The floor is held by the user (audio held for a continuation, a
@@ -841,7 +867,7 @@ async def _run_session(ws: WebSocket):
                 break
 
             mtype = msg.get("type") or "audio_turn"
-            if mtype != "speech_chunk":
+            if mtype not in ("speech_chunk", "wellness_telemetry"):
                 print(f"[STAGE 2] [WS RECV] type={mtype!r}, mode={mode.name!r}, msg_keys={list(msg.keys())}")
 
             # Rotate history before the llama context fills: keep the system
@@ -960,15 +986,36 @@ async def _run_session(ws: WebSocket):
                 await send_json(ws, {
                     "type": "system_status",
                     "model_ready": is_llama_up,
+                    "model_label": model_name,
+                    "build": build_info,
                     "model_name": f"{model_name} ({build_info})",
                     "schema_valid": True,
                     "schema_version": "Diagnostics schema v1.0",
                     "baseline_active": baseline_data.get("calibrated", False),
+                    "baseline_used": bool(baseline_data.get("used", False)),
                     "baseline_mode": baseline_data.get("status", "calibrating (0/60 s)"),
                     "private_on_device": True,
                     "research_opt_in": bool(research_opted_in),
                     "research_configured": reasoner.enabled()
                 })
+                continue
+
+            if msg.get("type") == "end_session":
+                interrupted.set()
+                held_audio = []
+                speech_chunks = []
+                frame_image = None
+                playing_since["t"] = 0.0
+                for t in delegation_tasks:
+                    t.cancel()
+                delegation_tasks.clear()
+                for t in pending_timers.values():
+                    t.cancel()
+                pending_timers.clear()
+                ready_events.clear()
+                if wellness_service:
+                    wellness_service.clear_transient_state()
+                await send_json(ws, {"type": "session_ended"})
                 continue
 
             if msg.get("type") == "set_wellness_sensitivity":
@@ -1026,8 +1073,10 @@ async def _run_session(ws: WebSocket):
 
             # Handle client request to toggle study mode and participant blinding
             if msg.get("type") == "set_study_mode":
+                global STUDY_SESSION_ACTIVE
                 study_active = bool(msg.get("enabled", False))
                 blinded = bool(msg.get("blinded", False))
+                STUDY_SESSION_ACTIVE = bool(study_active and blinded)
                 if study_active and wellness_service:
                     wellness_service.set_voice_active(False)
                 print(f"[STUDY MODE] Study mode {'ACTIVE' if study_active else 'OFF'}, Blinded={blinded}")
@@ -1106,13 +1155,17 @@ async def _run_session(ws: WebSocket):
 
             if msg.get("type") == "wellness_telemetry":
                 if msg.get("image") and wellness_service:
-                    wellness_service.feed_frame(msg["image"])
+                    await asyncio.get_event_loop().run_in_executor(
+                        None, wellness_service.feed_frame, msg["image"]
+                    )
                     face_snap = wellness_service.get_face_snapshot()
                     if face_snap:
                         await send_json(ws, {"type": "wellness_face_metrics", "face": face_snap})
                 if msg.get("audio") and valid_audio(msg.get("audio")) and wellness_service:
                     try:
-                        wellness_service.feed_audio(wav_to_float32(msg["audio"]))
+                        await asyncio.get_event_loop().run_in_executor(
+                            None, wellness_service.feed_audio, wav_to_float32(msg["audio"])
+                        )
                         vocal_snap = wellness_service.get_vocal_snapshot()
                         if vocal_snap:
                             await send_json(ws, {"type": "wellness_vocal_metrics", "vocal": vocal_snap})
@@ -1136,6 +1189,16 @@ async def _run_session(ws: WebSocket):
                 continue
 
             if msg.get("type") == "speech_chunk":
+                if study_active:
+                    if valid_audio(msg.get("audio")) and wellness_service:
+                        try:
+                            wellness_service.feed_audio(wav_to_float32(msg["audio"]))
+                            vocal_snap = wellness_service.get_vocal_snapshot()
+                            if vocal_snap:
+                                await send_json(ws, {"type": "wellness_vocal_metrics", "vocal": vocal_snap})
+                        except Exception:
+                            pass
+                    continue
                 if msg.get("seq") == 0:
                     speech_chunks = []
                 if valid_audio(msg.get("audio")):
@@ -1172,6 +1235,14 @@ async def _run_session(ws: WebSocket):
             else:
                 image = None
                 frame_image = None
+
+            if study_active:
+                held_audio = []
+                speech_chunks = []
+                frame_image = None
+                if wellness_service:
+                    wellness_service.set_voice_active(False)
+                continue
 
             has_audio = bool(audio_b64s)
             if not has_audio and msg.get("text") and image:
@@ -1328,6 +1399,7 @@ async def _run_session(ws: WebSocket):
     except DISCONNECT_ERRORS:
         print("Client disconnected")
     finally:
+        STUDY_SESSION_ACTIVE = False
         recv_task.cancel()
         for t in delegation_tasks:
             t.cancel()

@@ -98,10 +98,12 @@ class BaselineCalibrator:
 
     def get_status(self) -> Dict[str, Any]:
         elapsed = min(self.target_duration_sec, self.accumulated_active_sec)
+        used = bool(len(self.f0_samples) > 0)
         if self.calibrated or elapsed >= self.target_duration_sec:
             return {
-                "status": "active (calibrated)",
+                "status": "active",
                 "calibrated": True,
+                "used": used,
                 "elapsed_sec": int(self.target_duration_sec),
                 "target_sec": int(self.target_duration_sec),
                 "f0_baseline_hz": round(self.get_baseline_f0(), 1),
@@ -109,6 +111,7 @@ class BaselineCalibrator:
         return {
             "status": f"calibrating ({int(elapsed)}/{int(self.target_duration_sec)} s)",
             "calibrated": False,
+            "used": False,
             "elapsed_sec": int(elapsed),
             "target_sec": int(self.target_duration_sec),
             "f0_baseline_hz": round(self.get_baseline_f0(), 1),
@@ -149,6 +152,7 @@ class WellnessService:
         self._history: List[Dict[str, Any]] = []
         self._voice_active: bool = False
         self._last_voice_turn_time: float = 0.0
+        self._last_fusion_frame_time: float = 0.0
         self.concurrency_mitigation_enabled: bool = True
 
         # Initialize SQLite DB
@@ -185,16 +189,33 @@ class WellnessService:
         """Return the current personal baseline calibration status."""
         return self.baseline_calibrator.get_status()
 
-    def feed_frame(self, image_data: Any) -> None:
+    def feed_frame(self, image_data: Any, record_fusion: bool = True) -> None:
         """Ingest live image frame (Base64 JPEG string or numpy array) from WebSocket."""
         try:
+            prev_detected = bool(self._latest_face_res and self._latest_face_res.get("face_detected"))
             res = self.facial_extractor.extract(image_data)
             self._latest_face_res = res
             self.baseline_calibrator.update_face(res)
-            # Push into fusion engine if vocal result exists
-            self.fusion_engine.facial_history.append(res)
+            now = time.time()
+            cur_detected = bool(res.get("face_detected"))
+            # Rate-limit history appends so high-FPS overlay tracking does not flood 5-sample fusion window
+            if record_fusion and ((now - self._last_fusion_frame_time >= 0.8) or (cur_detected != prev_detected)):
+                self._last_fusion_frame_time = now
+                self.fusion_engine.facial_history.append(res)
         except Exception as e:
             print(f"[WELLNESS] Error extracting facial features: {e}")
+
+    def clear_transient_state(self) -> None:
+        """Clear transient live face/vocal snapshots when a user session ends."""
+        self._latest_face_res = None
+        self._latest_vocal_res = None
+        self._latest_assessment = None
+        self._audio_chunks_buffer.clear()
+        self._last_fusion_frame_time = 0.0
+        if hasattr(self, "facial_extractor") and hasattr(self.facial_extractor, "reset"):
+            self.facial_extractor.reset()
+        self.fusion_engine.clear()
+        self.set_voice_active(False)
 
     def get_face_snapshot(self) -> Dict[str, Any]:
         """Return only the latest compact face-feature vector for the local UI."""

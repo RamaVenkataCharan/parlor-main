@@ -309,7 +309,8 @@ class StudyStorage:
             "step", "face_detected", "speech_detected",
             "au04", "au07", "au15", "au20",
             "pose_yaw", "pose_pitch", "pose_roll",
-            "pitch_hz", "pitch_delta_hz", "jitter_pct", "shimmer_pct", "steadiness", "pace",
+            "pitch_hz", "pitch_delta_hz", "f0_std_hz", "jitter_pct", "shimmer_pct",
+            "pause_ratio", "steadiness", "pace", "vocal_tension_index",
             "model_tier", "confidence", "insufficient_signal", "trigger_fired",
             "paired_ema_tier", "paired_ema_score"
         ]
@@ -364,10 +365,13 @@ class StudyStorage:
                         pose.get("roll", w.get("pose_roll", 0.0)),
                         vocal.get("pitch_hz", w.get("pitch_hz", 0.0)),
                         vocal.get("pitch_delta_hz", w.get("pitch_delta_hz", 0.0)),
+                        vocal.get("f0_std_hz", w.get("f0_std_hz", 0.0)),
                         vocal.get("jitter_pct", w.get("jitter_pct", 0.0)),
                         vocal.get("shimmer_pct", w.get("shimmer_pct", 0.0)),
+                        vocal.get("pause_ratio", w.get("pause_ratio", 0.0)),
                         vocal.get("steadiness", w.get("steadiness", 0.0)),
                         vocal.get("speech_pace", w.get("speech_pace", 0.0)),
+                        vocal.get("vocal_tension_index", w.get("vocal_tension_index", 0.0)),
                         w.get("model_tier", ""),
                         w.get("confidence", ""),
                         w.get("insufficient_signal", False),

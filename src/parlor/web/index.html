@@ -1,1042 +1,1105 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Parlor: On-Device Emotional Wellness Assistant</title>
-<link rel="stylesheet" href="/static/style.css">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌿</text></svg>">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Parlor: On-Device Emotional Wellness Assistant</title>
+  <link rel="stylesheet" href="/static/style.css?v=20261205r4">
+  <link rel="icon"
+    href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌿</text></svg>">
 </head>
+
 <body>
 
-<header>
-  <div class="logo">
-    <div class="logo-mark" aria-hidden="true">
-      <svg viewBox="0 0 24 24" fill="none" width="20" height="20">
-        <rect width="24" height="24" rx="6" fill="url(#logoGlow)"/>
-        <path d="M12 4.5c-4.14 0-7.5 3.36-7.5 7.5 0 2.8 1.54 5.25 3.82 6.51.35.19.68.08.79-.24l.43-1.28c.11-.32-.01-.64-.29-.83A5.4 5.4 0 0 1 6.5 12c0-3.03 2.47-5.5 5.5-5.5s5.5 2.47 5.5 5.5c0 1.62-.7 3.08-1.82 4.09-.27.24-.35.61-.2.94l.46 1.05c.14.33.53.47.85.31A7.48 7.48 0 0 0 19.5 12c0-4.14-3.36-7.5-7.5-7.5z" fill="#ffffff" fill-opacity="0.95"/>
-        <defs>
-          <linearGradient id="logoGlow" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse">
-            <stop stop-color="#6366f1"/>
-            <stop offset="1" stop-color="#3b82f6"/>
-          </linearGradient>
-        </defs>
-      </svg>
-    </div>
-    <div class="logo-copy">
-      <h1>Parlor</h1>
-      <span class="brand-caption">On-Device Emotional Wellness Assistant</span>
-    </div>
-  </div>
-
-  <!-- Segmented View Switcher -->
-  <nav class="view-nav" role="tablist" aria-label="Interface Mode">
-    <button id="viewWellnessBtn" class="view-pill" role="tab" aria-selected="false" aria-controls="wellnessRail" type="button">
-      <svg class="view-pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-        <path d="M12 2a10 10 0 0 0-7.07 17.07l.07.07A10 10 0 1 0 12 2zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16z"/>
-        <path d="M12 6a6 6 0 0 0-6 6c0 2.22 1.21 4.16 3 5.2V14a3 3 0 0 1 6 0v3.2c1.79-1.04 3-2.98 3-5.2a6 6 0 0 0-6-6z"/>
-      </svg>
-      <span>Wellness</span>
-    </button>
-    <button id="viewDiagnosticsBtn" class="view-pill active" role="tab" aria-selected="true" aria-controls="diagnosticsRail" type="button">
-      <svg class="view-pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-        <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
-      </svg>
-      <span>Diagnostics</span>
-    </button>
-  </nav>
-
-  <div class="header-right">
-    <span id="studyModeBadge" class="study-badge" hidden title="Study mode: recording numeric features locally">
-      <span class="badge-icon">🧪</span> Study mode: recording numeric features locally
-    </span>
-
-    <span id="simulatedInputBadge" class="simulated-badge" hidden title="Simulated stress input active">
-      <span class="badge-icon">⚠️</span> SIMULATED INPUT
-    </span>
-
-    <div id="status" class="status-pill disconnected" title="WebSocket server connection status">
-      <span class="status-dot"></span>
-      <span class="status-text">Disconnected</span>
-    </div>
-
-    <!-- Hidden compatibility buttons for Playwright test harness -->
-    <button id="wellnessBtn" class="diag-btn hidden" hidden aria-controls="wellnessPanel" aria-expanded="false" type="button">🌿 Wellness</button>
-    <button id="diagBtn" class="diag-btn-icon" title="Pipeline Settings & Diagnostics" type="button" aria-controls="diagPanel" aria-expanded="false">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18">
-        <circle cx="12" cy="12" r="3"/>
-        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
-      </svg>
-    </button>
-  </div>
-</header>
-
-<!-- Collapsible Settings & Diagnostics Modal/Panel (maintains 100% test compatibility) -->
-<div id="diagPanel" class="diag-panel" hidden role="dialog" aria-label="Pipeline Diagnostics">
-  <div class="diag-header">
-    <span>Settings & Pipeline Diagnostics</span>
-    <button id="diagClose" class="diag-close" title="Close Panel">✕</button>
-  </div>
-  <div class="diag-body">
-    <div class="diag-section-title">Hardware Telemetry</div>
-    <div class="diag-row"><span class="diag-label">Microphone</span><span id="diagMic" class="diag-val warning">⚫ No device</span></div>
-    <div class="diag-row"><span class="diag-label">VAD Engine</span><span id="diagVad" class="diag-val warning">🔴 Not ready</span></div>
-    <div class="diag-row"><span class="diag-label">WebSocket</span><span id="diagWs" class="diag-val warning">🔴 Disconnected</span></div>
-    <div class="diag-row"><span class="diag-label">Server / LLM</span><span id="diagLlm" class="diag-val ok">🟢 Idle</span></div>
-
-    <div class="diag-section-title" style="margin-top:14px;">Demo & Simulation</div>
-    <div class="diag-row">
-      <div class="diag-label-wrap">
-        <span class="diag-label">Demo Mode</span>
-        <span class="diag-sublabel">Inject simulated stress biomarkers (offline demonstration)</span>
-      </div>
-      <label class="switch">
-        <input type="checkbox" id="demoModeToggle">
-        <span class="slider round"></span>
-      </label>
-    </div>
-
-    <div class="diag-section-title" style="margin-top:14px;">Wellness Policy</div>
-    <div class="diag-row">
-      <span class="diag-label">Sensitivity</span>
-      <select id="wellnessSensitivity" class="wellness-select">
-        <option value="conservative">Conservative (4 cycles, 7.5m cooldown)</option>
-        <option value="balanced" selected>Balanced (3 cycles, 5m cooldown)</option>
-        <option value="sensitive">Sensitive (2 cycles, 3m cooldown)</option>
-      </select>
-    </div>
-    <div class="diag-row">
-      <span class="diag-label">Active Policy</span>
-      <span id="wellnessPolicyLabel" class="diag-val ok">Balanced (3 cycles, 300s cooldown)</span>
-    </div>
-    <div class="diag-row">
-      <span class="diag-label">Mute Alerts</span>
-      <label class="switch">
-        <input type="checkbox" id="wellnessMuteToggle">
-        <span class="slider round"></span>
-      </label>
-    </div>
-    <div class="diag-row diag-optin-row">
-      <div class="diag-label-wrap">
-        <span class="diag-label">Research Mode (Opt-in)</span>
-        <span class="diag-sublabel">Sends spoken queries to external API for live web answers (Off by default)</span>
-      </div>
-      <label class="switch">
-        <input type="checkbox" id="researchOptInToggle">
-        <span class="slider round"></span>
-      </label>
-    </div>
-
-    <div class="diag-section-title" style="margin-top:14px;">Study &amp; Validation Protocol</div>
-    <div class="diag-row">
-      <div class="diag-label-wrap">
-        <span class="diag-label">Study Mode</span>
-        <span class="diag-sublabel">Guided calibration &amp; validation session runner (consent-first, numeric logging)</span>
-      </div>
-      <label class="switch">
-        <input type="checkbox" id="studyModeToggle">
-        <span class="slider round"></span>
-      </label>
-    </div>
-    <div class="diag-row" style="gap:8px; margin-top:8px;">
-      <button id="btnLaunchStudy" class="btn-primary" type="button" style="flex:1; padding:8px 12px; font-size:12px;">Launch Study Runner</button>
-      <button id="btnExportStudyCsv" class="btn-secondary" type="button" style="padding:8px 12px; font-size:12px;" title="Export Anonymized CSV">Export CSV</button>
-      <button id="btnWithdrawParticipant" class="btn-danger" type="button" style="padding:8px 12px; font-size:12px;" title="Withdraw Participant Data">Withdraw</button>
-    </div>
-  </div>
-</div>
-
-<!-- Collapsible Wellness Settings Panel (compatibility) -->
-<div id="wellnessPanel" class="diag-panel" hidden role="dialog" aria-label="Wellness Settings">
-  <div class="diag-header">
-    <span>Wellness Settings</span>
-    <button id="wellnessClose" class="diag-close" title="Close Panel">✕</button>
-  </div>
-</div>
-
-<!-- Toast / Banner Container -->
-<div id="toastContainer" class="toast-container" aria-live="polite"></div>
-
-<!-- Unobtrusive Affective Intervention Card -->
-<div id="interventionCard" class="intervention-card" hidden role="alert">
-  <div class="intervention-header">
-    <span id="interventionIcon" class="intervention-icon">🫁</span>
-    <div class="intervention-title-wrap">
-      <h4 id="interventionTitle">Guided 4-7-8 Breathing</h4>
-      <span id="interventionCategory" class="intervention-cat">Guided Breathing</span>
-      <span id="interventionMutedBadge" class="intervention-muted-badge" hidden>🔕 Muted</span>
-      <span id="interventionSimulatedBadge" class="simulated-badge" hidden>⚠️ SIMULATED INPUT</span>
-    </div>
-    <button id="interventionClose" class="intervention-close" title="Dismiss">&times;</button>
-  </div>
-  <div class="intervention-body">
-    <p id="interventionNote" class="intervention-note">Observed triggers: AU04 Brow Furrow=0.84, Pitch Delta=+43.4Hz</p>
-    <div id="interventionChips" class="intervention-chips"></div>
-    <ul id="interventionSteps" class="intervention-steps"></ul>
-    
-    <details id="interventionWhy" class="intervention-why">
-      <summary>Why did this fire?</summary>
-      <div id="interventionReasoning" class="why-content"></div>
-    </details>
-  </div>
-  <div class="intervention-actions">
-    <button id="interventionAction" class="btn-primary" type="button">Start Exercise</button>
-    <button id="interventionSnooze" class="btn-secondary" type="button">Snooze 10m</button>
-  </div>
-</div>
-
-<!-- Interactive 2-Minute Box Breathing Exercise Card -->
-<div id="exerciseCard" class="exercise-card" hidden role="dialog" aria-label="Breathing Exercise">
-  <div class="exercise-header">
-    <span class="exercise-icon">🫁</span>
-    <div class="exercise-title-wrap">
-      <h4 id="exerciseTitle">2-Minute Box Breathing</h4>
-      <span class="exercise-cycle">Cycle <span id="exerciseCycleNum">1</span> of 7</span>
-    </div>
-    <button id="exerciseClose" class="exercise-close" title="End Exercise">&times;</button>
-  </div>
-  <div class="exercise-body">
-    <div class="timer-display" id="exerciseTimer">02:00</div>
-    <div class="exercise-visual">
-      <div id="breathingPacer" class="breathing-circle inhale"></div>
-      <div id="breathingPhase" class="breathing-phase-text">Inhale (4s)</div>
-    </div>
-    <p class="exercise-hint">Follow the circle: Inhale 4s &bull; Hold 4s &bull; Exhale 4s &bull; Hold 4s</p>
-  </div>
-  <div class="exercise-actions">
-    <button id="exerciseFinish" class="btn-primary" type="button">Finish Exercise</button>
-  </div>
-</div>
-
-<!-- Guided Study Mode Session Runner Modal -->
-<div id="studyModal" class="study-modal" hidden role="dialog" aria-modal="true" aria-label="Study Session Runner">
-  <div class="study-modal-backdrop"></div>
-  <div class="study-modal-dialog">
-    <div class="study-modal-header">
-      <div class="study-header-title">
-        <span class="study-icon">🧪</span>
-        <div>
-          <h3>Study Mode Session Runner</h3>
-          <span class="study-subhead">Consent-First Human Calibration &amp; Validation Protocol</span>
-        </div>
-      </div>
-      <button id="studyModalClose" class="diag-close" title="Close Study Runner">✕</button>
-    </div>
-
-    <!-- Wizard Steps Indicator -->
-    <div class="study-stepper">
-      <div id="stepDot1" class="step-dot active"><span class="dot-num">1</span> Consent &amp; Setup</div>
-      <div class="step-line"></div>
-      <div id="stepDot2" class="step-dot"><span class="dot-num">2</span> Sensor QA</div>
-      <div class="step-line"></div>
-      <div id="stepDot3" class="step-dot"><span class="dot-num">3</span> Guided Protocol</div>
-      <div class="step-line"></div>
-      <div id="stepDot4" class="step-dot"><span class="dot-num">4</span> Summary &amp; Data</div>
-    </div>
-
-    <!-- STAGE 1: Consent & Participant Setup -->
-    <div id="studyStageConsent" class="study-stage active" aria-labelledby="consentHeading">
-      <div class="study-notice-box">
-        <h4 id="consentHeading">Participant Consent &amp; Privacy Guarantee</h4>
-        <div class="study-consent-text">
-          <p><strong>Purpose:</strong> You are invited to participate in an evaluation of on-device affective wellness detection. The system estimates stress-related biometric markers (facial action units and vocal prosody) in real time.</p>
-          <p><strong>What is recorded:</strong> <em>Strictly numeric features</em> (action unit values, head pose angles, voice pitch, steadiness) and your survey ratings. <strong>NO video frames, raw audio recordings, or facial landmark meshes are EVER saved.</strong></p>
-          <p><strong>Privacy &amp; Local Storage:</strong> All computation and logging occur strictly on this local computer in local files (<code>study_data/</code>). Nothing is transmitted to external servers.</p>
-          <p><strong>Voluntary:</strong> Participation is voluntary. You may end the session or withdraw your data at any time with complete data erasure.</p>
-        </div>
-        <fieldset class="study-checkbox-group" style="border:none; padding:0; margin:0;">
-          <legend class="sr-only" style="display:none;">Consent verifications</legend>
-          <label class="study-check-label">
-            <input type="checkbox" id="studyAdultCheck">
-            <span><strong>I confirm that I am 18 years of age or older</strong> (Adults only).</span>
-          </label>
-          <label class="study-check-label">
-            <input type="checkbox" id="studyConsentCheck">
-            <span><strong>I understand that audio and facial landmarks are extracted locally in real-time on this device with zero external transmission, and that raw video/audio is immediately discarded. I agree to complete 3-item self-report ratings following observation windows.</strong></span>
-          </label>
-        </fieldset>
-      </div>
-
-      <div class="study-form-grid">
-        <div class="study-field">
-          <label for="studyParticipantCode">Participant Code</label>
-          <input type="text" id="studyParticipantCode" class="study-input" placeholder="e.g. P01" autocomplete="off">
-          <span class="field-hint">Auto-generated sequential anonymous code</span>
-        </div>
-        <div class="study-field">
-          <label for="studyParticipantRole">Participant Role</label>
-          <select id="studyParticipantRole" class="study-select">
-            <option value="external" selected>External Participant</option>
-            <option value="team">Team Member</option>
-          </select>
-          <span class="field-hint">Identifies cohort for safety / developer bias analysis</span>
-        </div>
-        <div class="study-field">
-          <label for="studyParticipantGroup">Study Group</label>
-          <select id="studyParticipantGroup" class="study-select">
-            <option value="calibration" selected>Calibration Cohort</option>
-            <option value="validation">Validation Cohort</option>
-          </select>
-          <span class="field-hint">One participant cannot belong to both groups</span>
-        </div>
-      </div>
-
-      <div id="studyParticipantWarning" class="study-warning-banner" hidden></div>
-
-      <div class="study-action-bar">
-        <button id="btnProceedToQuality" class="btn-primary" type="button" disabled>Proceed to Sensor Quality Check &rarr;</button>
-      </div>
-    </div>
-
-    <!-- STAGE 2: Sensor Quality Check (~1 min) -->
-    <div id="studyStageQuality" class="study-stage" hidden>
-      <div class="quality-check-container">
-        <div class="quality-left">
-          <h4>Pre-Session Sensor Responsiveness Check (~1 min)</h4>
-          <p class="section-desc">Verify facial action unit and vocal tracking before starting the protocol.</p>
-          
-          <div class="qa-prompts-card">
-            <h5>Expression Prompts:</h5>
-            <ol class="qa-prompts-list">
-              <li><strong>1. Neutral Face:</strong> Relax facial muscles and look directly at screen.</li>
-              <li><strong>2. Brow Furrow:</strong> Knit eyebrows together (AU04 check).</li>
-              <li><strong>3. Eye Squint:</strong> Tighten lower eyelids (AU07 check).</li>
-              <li><strong>4. Lip Stretch / Smile:</strong> Stretch lips horizontally (AU20 check).</li>
-              <li><strong>5. Vocal Check:</strong> Say "One, two, three" aloud.</li>
-            </ol>
-          </div>
-
-          <div class="qa-checklist">
-            <div id="qaCheckCamera" class="qa-check-item fail"><span class="qa-icon">⚪</span> Camera stream active &amp; visible</div>
-            <div id="qaCheckFace" class="qa-check-item fail" title="Requires at least 95% face mesh detection rate across frames"><span class="qa-icon">⚪</span> Face detected &ge; 95% of frames (<span id="qaFacePct">0%</span>)</div>
-            <div id="qaCheckAUs" class="qa-check-item fail"><span class="qa-icon">⚪</span> AUs responsive between prompts (<span id="qaAuStatus">waiting</span>)</div>
-            <div id="qaCheckLight" class="qa-check-item fail"><span class="qa-icon">⚪</span> Lighting adequate (not underexposed)</div>
-            <div id="qaCheckSpeech" class="qa-check-item fail"><span class="qa-icon">⚪</span> Microphone &amp; speech detected (<span id="qaSpeechStatus">waiting</span>)</div>
-          </div>
-        </div>
-
-        <div class="quality-right">
-          <div class="qa-meters-card">
-            <h5>Live Signal Meters</h5>
-            <div class="qa-meter-row">
-              <span class="qa-meter-label">AU04 Brow</span>
-              <div class="metric-track"><div id="qaAU04Bar" class="metric-fill cyan" style="width:0%"></div></div>
-              <span id="qaAU04Val" class="qa-meter-val">0.00</span>
-            </div>
-            <div class="qa-meter-row">
-              <span class="qa-meter-label">AU07 Lid</span>
-              <div class="metric-track"><div id="qaAU07Bar" class="metric-fill cyan" style="width:0%"></div></div>
-              <span id="qaAU07Val" class="qa-meter-val">0.00</span>
-            </div>
-            <div class="qa-meter-row">
-              <span class="qa-meter-label">AU15 Lip Dep.</span>
-              <div class="metric-track"><div id="qaAU15Bar" class="metric-fill cyan" style="width:0%"></div></div>
-              <span id="qaAU15Val" class="qa-meter-val">0.00</span>
-            </div>
-            <div class="qa-meter-row">
-              <span class="qa-meter-label">AU20 Lip Str.</span>
-              <div class="metric-track"><div id="qaAU20Bar" class="metric-fill cyan" style="width:0%"></div></div>
-              <span id="qaAU20Val" class="qa-meter-val">0.00</span>
-            </div>
-            <div class="qa-meter-row">
-              <span class="qa-meter-label">Head Pose</span>
-              <span id="qaPoseVal" class="qa-meter-val">Yaw 0° Pitch 0° Roll 0°</span>
-            </div>
-            <div class="qa-meter-row">
-              <span class="qa-meter-label">Mic Energy</span>
-              <div class="metric-track"><div id="qaMicBar" class="metric-fill green" style="width:0%"></div></div>
-              <span id="qaMicVal" class="qa-meter-val">—</span>
-            </div>
-          </div>
-
-          <div id="qaGuidanceBox" class="qa-guidance-box info">
-            Center your face within the camera viewport and speak a short phrase to verify sensors.
-          </div>
-        </div>
-      </div>
-
-      <div class="study-action-bar">
-        <button id="btnBackToConsent" class="btn-secondary" type="button">&larr; Back to Consent</button>
-        <button id="btnStartProtocol" class="btn-primary" type="button" disabled>Start 12-Minute Guided Protocol &rarr;</button>
-      </div>
-    </div>
-
-    <!-- STAGE 3: Guided Protocol (4 x 3 min) -->
-    <div id="studyStageProtocol" class="study-stage" hidden>
-      <div class="protocol-runner-container">
-        <!-- Step tabs indicator -->
-        <div class="protocol-steps-nav">
-          <div id="protoStep1Pill" class="proto-step-pill active">1. Rest (3m)</div>
-          <div id="protoStep2Pill" class="proto-step-pill">2. Neutral Speech (3m)</div>
-          <div id="protoStep3Pill" class="proto-step-pill">3. Stressor Task (3m)</div>
-          <div id="protoStep4Pill" class="proto-step-pill">4. Recovery (3m)</div>
-        </div>
-
-        <div class="protocol-card-main">
-          <div class="protocol-top-bar">
-            <div>
-              <span id="protocolStepBadge" class="protocol-badge">Step 1 of 4</span>
-              <h3 id="protocolStepTitle">Baseline Rest</h3>
-              <p id="protocolStepDesc" class="protocol-desc">Sit quietly, breathe naturally, and look towards the screen. Baseline calibration is recording.</p>
-            </div>
-            <div class="protocol-timer-wrap">
-              <div id="protocolCountdown" class="protocol-timer">03:00</div>
-              <span class="timer-sublabel">remaining in step</span>
-            </div>
-          </div>
-
-          <!-- Interactive Content Panel (Dynamic per step) -->
-          <div id="protocolContentPanel" class="protocol-content-panel">
-            <!-- Step 1: Rest Content -->
-            <div id="stepContentRest" class="step-content-pane">
-              <div class="rest-visual">
-                <span class="rest-icon">🧘</span>
-                <p>Relax, keep your eyes open, and breathe naturally. No action is required during this step.</p>
-              </div>
-            </div>
-
-            <!-- Step 2: Speech Content -->
-            <div id="stepContentSpeech" class="step-content-pane" hidden>
-              <div class="speech-prompts-box">
-                <h4>Suggested Speaking Prompts:</h4>
-                <ul>
-                  <li><strong>Daily Routine:</strong> Describe what you normally do from waking up to starting work or classes.</li>
-                  <li><strong>Favorite Film / Book:</strong> Summarize the plot of a movie or book you enjoyed recently.</li>
-                  <li><strong>Recipe:</strong> Walk through the exact steps to prepare your favorite dish.</li>
-                </ul>
-                <p class="field-hint">Speak in a normal, relaxed conversational tone.</p>
-              </div>
-            </div>
-
-            <!-- Step 3: Timed Stressor Task (Mental Arithmetic) -->
-            <div id="stepContentStressor" class="step-content-pane" hidden>
-              <div class="stressor-box">
-                <div class="math-card">
-                  <div class="math-score-bar">
-                    <span>Speed Mental Arithmetic</span>
-                    <span id="mathScore">Correct: 0 &bull; Errors: 0</span>
-                  </div>
-                  <div id="mathEquation" class="math-equation">47 + 68 = ?</div>
-                  <div class="math-input-row">
-                    <input type="number" id="mathAnswerInput" class="study-input math-input" placeholder="Enter answer" autocomplete="off">
-                    <button id="btnMathSubmit" class="btn-primary" type="button">Submit</button>
-                  </div>
-                  <div id="mathFeedback" class="math-feedback" hidden aria-live="polite"></div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Step 4: Recovery Content -->
-            <div id="stepContentRecovery" class="step-content-pane" hidden>
-              <div class="rest-visual">
-                <span class="rest-icon">🌿</span>
-                <p>Quiet recovery. Sit comfortably, look towards the screen, and allow your physiology to settle.</p>
-              </div>
-            </div>
-          </div>
-
-          <div class="protocol-footer-bar">
-            <span class="blinded-pill">🔒 Blinding Active &bull; Numeric Features Logging</span>
-            <button id="btnSkipStep" class="btn-secondary" type="button" title="Advance to next step for testing / early finish">Skip / Next Step &rarr;</button>
-          </div>
-        </div>
-
-        <!-- Post-Step EMA Survey Overlay -->
-        <div id="studyEmaOverlay" class="study-ema-overlay" hidden>
-          <div class="study-ema-dialog">
-            <div class="ema-header">
-              <span class="ema-icon">📝</span>
-              <div>
-                <h4 id="emaSurveyStepTitle">Step Evaluation — Self-Report Rating</h4>
-                <span class="ema-subhead">Please rate your experience during the completed step</span>
-              </div>
-            </div>
-
-            <div class="ema-questions-list">
-              <div class="ema-q-card">
-                <p class="ema-q-text">1. How emotionally tense or stressed did you feel during this step?</p>
-                <div class="ema-radio-group">
-                  <label><input type="radio" name="emaQ1" value="1" checked> 1<br><small>Not at all</small></label>
-                  <label><input type="radio" name="emaQ1" value="2"> 2<br><small>Mildly</small></label>
-                  <label><input type="radio" name="emaQ1" value="3"> 3<br><small>Moderately</small></label>
-                  <label><input type="radio" name="emaQ1" value="4"> 4<br><small>Noticeably</small></label>
-                  <label><input type="radio" name="emaQ1" value="5"> 5<br><small>Extremely</small></label>
-                </div>
-              </div>
-
-              <div class="ema-q-card">
-                <p class="ema-q-text">2. How mentally demanding was this step?</p>
-                <div class="ema-radio-group">
-                  <label><input type="radio" name="emaQ2" value="1" checked> 1<br><small>Not at all</small></label>
-                  <label><input type="radio" name="emaQ2" value="2"> 2<br><small>Manageable</small></label>
-                  <label><input type="radio" name="emaQ2" value="3"> 3<br><small>Slightly strained</small></label>
-                  <label><input type="radio" name="emaQ2" value="4"> 4<br><small>Struggling</small></label>
-                  <label><input type="radio" name="emaQ2" value="5"> 5<br><small>Overwhelmed</small></label>
-                </div>
-              </div>
-
-              <div class="ema-q-card">
-                <p class="ema-q-text">3. Did you notice any physical tension (jaw, brow, shoulders, heart rate)?</p>
-                <div class="ema-radio-group">
-                  <label><input type="radio" name="emaQ3" value="1" checked> 1<br><small>None</small></label>
-                  <label><input type="radio" name="emaQ3" value="2"> 2<br><small>Slight/Fleeting</small></label>
-                  <label><input type="radio" name="emaQ3" value="3"> 3<br><small>Mild</small></label>
-                  <label><input type="radio" name="emaQ3" value="4"> 4<br><small>Distinct tightness</small></label>
-                  <label><input type="radio" name="emaQ3" value="5"> 5<br><small>Severe</small></label>
-                </div>
-              </div>
-            </div>
-
-            <div class="study-action-bar">
-              <button id="btnSubmitEmaSurvey" class="btn-primary" type="button">Save Rating &amp; Proceed &rarr;</button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- STAGE 4: QA Summary & Data Operations -->
-    <div id="studyStageSummary" class="study-stage" hidden>
-      <div class="qa-summary-container">
-        <div class="summary-top">
-          <span class="summary-check-icon">✅</span>
-          <h3>Study Session Complete</h3>
-          <p class="section-desc">Paired biometric observation windows and EMA survey ratings have been saved locally.</p>
-        </div>
-
-        <div class="qa-summary-table-wrap">
-          <table class="qa-summary-table">
-            <caption class="sr-only" style="display:none;">Study Session Summary Quality Metrics</caption>
-            <tbody>
-              <tr><th>Participant Code:</th><td id="sumParticipantCode">—</td><th>Group:</th><td id="sumGroup">—</td></tr>
-              <tr><th>Role:</th><td id="sumRole">—</td><th>Total Duration:</th><td id="sumDuration">—</td></tr>
-              <tr><th>Step 1 (Rest):</th><td id="sumStep1Quality">—</td><th>Step 2 (Speech):</th><td id="sumStep2Quality">—</td></tr>
-              <tr><th>Step 3 (Stressor):</th><td id="sumStep3Quality">—</td><th>Step 4 (Recovery):</th><td id="sumStep4Quality">—</td></tr>
-              <tr><th>Signal Quality:</th><td id="sumSignalQuality">—</td><th>Raw Media Storage:</th><td>ZERO (Sanitized Numeric Only)</td></tr>
-            </tbody>
-          </table>
-        </div>
-
-        <div class="summary-actions-grid">
-          <button id="btnSummaryExportCsv" class="btn-primary" type="button">Download Anonymized CSV</button>
-          <button id="btnSummaryWithdraw" class="btn-danger" type="button">Withdraw Participant &amp; Erase Data</button>
-          <button id="btnSummaryDone" class="btn-secondary" type="button">Finish &amp; Close Runner</button>
-        </div>
-      </div>
-    </div>
-  </div>
-</div>
-
-<!-- Main Application Layout -->
-<main class="portal-stack" id="mainContainer">
-
-  <!-- Left Column: Primary Interaction (Webcam, Waveform, Conversation, Controls) -->
-  <section class="viewport-column" aria-label="Live Assistant Interaction">
-    <!-- Webcam Viewport with corner reticle accents and landmark canvas -->
-    <div id="viewportWrap" class="viewport-wrap loading">
-      <div class="viewport-glow"></div>
-      
-      <!-- Sleek corner brackets -->
-      <div class="corner-reticle top-left" aria-hidden="true"></div>
-      <div class="corner-reticle top-right" aria-hidden="true"></div>
-      <div class="corner-reticle bottom-left" aria-hidden="true"></div>
-      <div class="corner-reticle bottom-right" aria-hidden="true"></div>
-
-      <!-- Live state badge over top-left of video -->
-      <div id="videoLiveBadge" class="video-overlay-badge active" title="Webcam status">
-        <svg class="badge-cam-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
+  <header>
+    <div class="logo">
+      <div class="logo-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" width="20" height="20">
+          <rect width="24" height="24" rx="6" fill="url(#logoGlow)" />
+          <path
+            d="M12 4.5c-4.14 0-7.5 3.36-7.5 7.5 0 2.8 1.54 5.25 3.82 6.51.35.19.68.08.79-.24l.43-1.28c.11-.32-.01-.64-.29-.83A5.4 5.4 0 0 1 6.5 12c0-3.03 2.47-5.5 5.5-5.5s5.5 2.47 5.5 5.5c0 1.62-.7 3.08-1.82 4.09-.27.24-.35.61-.2.94l.46 1.05c.14.33.53.47.85.31A7.48 7.48 0 0 0 19.5 12c0-4.14-3.36-7.5-7.5-7.5z"
+            fill="#ffffff" fill-opacity="0.95" />
+          <defs>
+            <linearGradient id="logoGlow" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#6366f1" />
+              <stop offset="1" stop-color="#3b82f6" />
+            </linearGradient>
+          </defs>
         </svg>
-        <span class="badge-dot"></span>
-        <span id="videoLiveText">CAMERA ON</span>
       </div>
-
-      <!-- Video Feed & Live Landmark Canvas Overlay -->
-      <video id="video" autoplay muted playsinline></video>
-      <canvas id="landmarkOverlay" class="landmark-overlay" aria-hidden="true"></canvas>
-
-      <!-- Graceful Placeholder States (loading, camera off, permission denied) -->
-      <div id="cameraPlaceholder" class="camera-placeholder" hidden>
-        <div class="placeholder-icon">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="38" height="38">
-            <path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
-          </svg>
-        </div>
-        <div id="placeholderTitle" class="placeholder-title">Webcam Monitoring</div>
-        <div id="placeholderSubtext" class="placeholder-subtext">Start a private session to read facial movement and voice cues. Pause the camera whenever you like.</div>
+      <div class="logo-copy">
+        <h1>Parlor</h1>
+        <span class="brand-caption">On-Device Emotional Wellness Assistant</span>
       </div>
     </div>
 
-    <!-- Audio Waveform Visualizer -->
-    <div class="waveform-wrap">
-      <canvas id="waveform" title="Microphone frequency spectrum"></canvas>
-    </div>
-
-    <!-- Recent Conversation Card -->
-    <div class="conversation-card">
-      <div class="conversation-head">
-        <div class="conv-title-wrap">
-          <svg class="conv-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
-          </svg>
-          <strong>Conversation</strong>
-          <small class="conv-sub">(recent)</small>
-        </div>
-        <span id="msgCountBadge" class="msg-count-chip">0 messages</span>
-      </div>
-      <div id="messages" class="transcript" role="log" aria-live="polite">
-        <div class="transcript-empty-prompt">Speak naturally or tap the microphone to begin.</div>
-      </div>
-    </div>
-
-    <!-- Controls Bar -->
-    <div class="controls">
-      <button id="cameraToggle" class="ctrl-btn camera-toggle active" title="Toggle Webcam">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
-          <path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
+    <!-- Segmented View Switcher -->
+    <nav class="view-nav" role="tablist" aria-label="Interface Mode">
+      <button id="viewWellnessBtn" class="view-pill" role="tab" aria-selected="false" aria-controls="wellnessRail"
+        type="button">
+        <svg class="view-pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 2a10 10 0 0 0-7.07 17.07l.07.07A10 10 0 1 0 12 2zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16z" />
+          <path
+            d="M12 6a6 6 0 0 0-6 6c0 2.22 1.21 4.16 3 5.2V14a3 3 0 0 1 6 0v3.2c1.79-1.04 3-2.98 3-5.2a6 6 0 0 0-6-6z" />
         </svg>
-        <span id="cameraToggleText">Camera On</span>
+        <span>Wellness</span>
       </button>
+      <button id="viewDiagnosticsBtn" class="view-pill active" role="tab" aria-selected="true"
+        aria-controls="diagnosticsRail" type="button">
+        <svg class="view-pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+        </svg>
+        <span>Diagnostics</span>
+      </button>
+    </nav>
 
-      <div class="mic-btn-wrap">
-        <button id="micBtn" class="mic-circle-btn active" title="Microphone Active (Click to mute)">
-          <svg class="mic-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="22" height="22">
-            <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
-            <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
-            <line x1="12" y1="19" x2="12" y2="23"/>
-            <line x1="8" y1="23" x2="16" y2="23"/>
-          </svg>
-          <span class="mic-glow-ring" aria-hidden="true"></span>
-        </button>
+    <div class="header-right">
+      <span id="studyModeBadge" class="study-badge" hidden title="Study mode: recording numeric features locally">
+        <span class="badge-icon">🧪</span> Study mode: recording numeric features locally
+      </span>
+
+      <span id="simulatedInputBadge" class="simulated-badge" hidden title="Simulated stress input active">
+        <span class="badge-icon">⚠️</span> SIMULATED INPUT
+      </span>
+
+      <div id="status" class="status-pill disconnected" title="WebSocket server connection status">
+        <span class="status-dot"></span>
+        <span class="status-text">Disconnected</span>
       </div>
 
-      <div class="ctrl-right-group">
-        <div id="modeChip" class="mode-chip conversation">
-          <span class="mode-indicator-dot"></span>
-          <span id="modeLabel">Conversation</span>
-          <button id="modeStop" class="mode-stop" title="Switch back to Conversation" hidden>Back to Conversation</button>
-        </div>
+      <!-- Hidden compatibility buttons for Playwright test harness -->
+      <button id="wellnessBtn" class="diag-btn hidden" hidden aria-controls="wellnessPanel" aria-expanded="false"
+        type="button">🌿 Wellness</button>
+      <button id="diagBtn" class="diag-btn-icon" title="Pipeline Settings & Diagnostics" type="button"
+        aria-controls="diagPanel" aria-expanded="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18">
+          <circle cx="12" cy="12" r="3" />
+          <path
+            d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        </svg>
+      </button>
+    </div>
+  </header>
 
-        <div class="state-indicator">
-          <div id="stateDot" class="dot loading"></div>
-          <span id="stateText">Loading...</span>
-        </div>
+  <!-- Collapsible Settings & Diagnostics Modal/Panel (maintains 100% test compatibility) -->
+  <div id="diagPanel" class="diag-panel" hidden role="dialog" aria-label="Pipeline Diagnostics">
+    <div class="diag-header">
+      <span>Settings & Pipeline Diagnostics</span>
+      <button id="diagClose" class="diag-close" title="Close Panel">✕</button>
+    </div>
+    <div class="diag-body">
+      <div class="diag-section-title">Hardware Telemetry</div>
+      <div class="diag-row"><span class="diag-label">Microphone</span><span id="diagMic" class="diag-val warning">⚫ No
+          device</span></div>
+      <div class="diag-row"><span class="diag-label">VAD Engine</span><span id="diagVad" class="diag-val warning">🔴 Not
+          ready</span></div>
+      <div class="diag-row"><span class="diag-label">WebSocket</span><span id="diagWs" class="diag-val warning">🔴
+          Disconnected</span></div>
+      <div class="diag-row"><span class="diag-label">Server / LLM</span><span id="diagLlm" class="diag-val warning">⚪
+          Checking...</span></div>
 
-        <span class="on-device-pill" title="Face, voice, and reasoning run locally. Research mode can contact an external service only when enabled.">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-          On-device
-        </span>
+      <div class="diag-section-title" style="margin-top:14px;">Demo & Simulation</div>
+      <div class="diag-row">
+        <div class="diag-label-wrap">
+          <span class="diag-label">Demo Mode</span>
+          <span class="diag-sublabel">Inject simulated stress biomarkers (offline demonstration)</span>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="demoModeToggle">
+          <span class="slider round"></span>
+        </label>
+      </div>
+
+      <div class="diag-section-title" style="margin-top:14px;">Wellness Policy</div>
+      <div class="diag-row">
+        <span class="diag-label">Sensitivity</span>
+        <select id="wellnessSensitivity" class="wellness-select">
+          <option value="conservative">Conservative (4 cycles, 7.5m cooldown)</option>
+          <option value="balanced" selected>Balanced (3 cycles, 5m cooldown)</option>
+          <option value="sensitive">Sensitive (2 cycles, 3m cooldown)</option>
+        </select>
+      </div>
+      <div class="diag-row">
+        <span class="diag-label">Active Policy</span>
+        <span id="wellnessPolicyLabel" class="diag-val ok">Balanced (3 cycles, 300s cooldown)</span>
+      </div>
+      <div class="diag-row">
+        <span class="diag-label">Mute Alerts</span>
+        <label class="switch">
+          <input type="checkbox" id="wellnessMuteToggle">
+          <span class="slider round"></span>
+        </label>
+      </div>
+      <div class="diag-row diag-optin-row">
+        <div class="diag-label-wrap">
+          <span class="diag-label">Research Mode (Opt-in)</span>
+          <span class="diag-sublabel">Sends spoken queries to external API for live web answers (Off by default)</span>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="researchOptInToggle">
+          <span class="slider round"></span>
+        </label>
+      </div>
+
+      <div class="diag-section-title" style="margin-top:14px;">Study &amp; Validation Protocol</div>
+      <div class="diag-row">
+        <div class="diag-label-wrap">
+          <span class="diag-label">Study Mode</span>
+          <span class="diag-sublabel">Guided calibration &amp; validation session runner (consent-first, numeric
+            logging)</span>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="studyModeToggle">
+          <span class="slider round"></span>
+        </label>
+      </div>
+      <div class="diag-row" style="gap:8px; margin-top:8px;">
+        <button id="btnLaunchStudy" class="btn-primary" type="button"
+          style="flex:1; padding:8px 12px; font-size:12px;">Launch Study Runner</button>
+        <button id="btnExportStudyCsv" class="btn-secondary" type="button" style="padding:8px 12px; font-size:12px;"
+          title="Export Anonymized CSV">Export CSV</button>
+        <button id="btnWithdrawParticipant" class="btn-danger" type="button" style="padding:8px 12px; font-size:12px;"
+          title="Withdraw Participant Data">Withdraw</button>
       </div>
     </div>
-  </section>
+  </div>
 
-  <!-- Right Column: Diagnostics Experience (Default Active Rail) -->
-  <aside id="diagnosticsRail" class="signal-rail diagnostics-view" aria-label="Diagnostics Panels">
-    <div class="rail-header">
-      <div class="rail-header-title">
-        <div class="rail-eyebrow">ON-DEVICE SIGNALS</div>
-        <h2>Diagnostics</h2>
-      </div>
-      <span class="rail-sublabel">Real-time affective telemetry</span>
+  <!-- Collapsible Wellness Settings Panel (compatibility) -->
+  <div id="wellnessPanel" class="diag-panel" hidden role="dialog" aria-label="Wellness Settings">
+    <div class="diag-header">
+      <span>Wellness Settings</span>
+      <button id="wellnessClose" class="diag-close" title="Close Panel">✕</button>
     </div>
+  </div>
 
-    <!-- 1. FACIAL SIGNALS PANEL -->
-    <section class="diag-card facial-card" aria-labelledby="facialPipelineHeading">
-      <div class="diag-card-head">
-        <div class="diag-card-title-group">
-          <div class="diag-card-icon-wrap" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
-              <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/>
-              <circle cx="9" cy="9" r="1.5" fill="currentColor"/>
-              <circle cx="15" cy="9" r="1.5" fill="currentColor"/>
-              <path d="M9 15c1.5 1 4.5 1 6 0"/>
-            </svg>
-          </div>
+  <!-- Toast / Banner Container -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <!-- Unobtrusive Affective Intervention Card -->
+  <div id="interventionCard" class="intervention-card" hidden role="alert">
+    <div class="intervention-header">
+      <span id="interventionIcon" class="intervention-icon">🫁</span>
+      <div class="intervention-title-wrap">
+        <h4 id="interventionTitle">—</h4>
+        <span id="interventionCategory" class="intervention-cat">—</span>
+        <span id="interventionMutedBadge" class="intervention-muted-badge" hidden>🔕 Muted</span>
+        <span id="interventionSimulatedBadge" class="simulated-badge" hidden>⚠️ SIMULATED INPUT</span>
+      </div>
+      <button id="interventionClose" class="intervention-close" title="Dismiss">&times;</button>
+    </div>
+    <div class="intervention-body">
+      <p id="interventionNote" class="intervention-note">—</p>
+      <div id="interventionChips" class="intervention-chips"></div>
+      <ul id="interventionSteps" class="intervention-steps"></ul>
+
+      <details id="interventionWhy" class="intervention-why">
+        <summary>Why did this fire?</summary>
+        <div id="interventionReasoning" class="why-content"></div>
+      </details>
+    </div>
+    <div class="intervention-actions">
+      <button id="interventionAction" class="btn-primary" type="button">Start Exercise</button>
+      <button id="interventionSnooze" class="btn-secondary" type="button">Snooze 10m</button>
+    </div>
+  </div>
+
+  <!-- Interactive 2-Minute Box Breathing Exercise Card -->
+  <div id="exerciseCard" class="exercise-card" hidden role="dialog" aria-label="Breathing Exercise">
+    <div class="exercise-header">
+      <span class="exercise-icon">🫁</span>
+      <div class="exercise-title-wrap">
+        <h4 id="exerciseTitle">2-Minute Box Breathing</h4>
+        <span class="exercise-cycle">Cycle <span id="exerciseCycleNum">1</span> of 7</span>
+      </div>
+      <button id="exerciseClose" class="exercise-close" title="End Exercise">&times;</button>
+    </div>
+    <div class="exercise-body">
+      <div class="timer-display" id="exerciseTimer">02:00</div>
+      <div class="exercise-visual">
+        <div id="breathingPacer" class="breathing-circle inhale"></div>
+        <div id="breathingPhase" class="breathing-phase-text">Inhale (4s)</div>
+      </div>
+      <p class="exercise-hint">Follow the circle: Inhale 4s &bull; Hold 4s &bull; Exhale 4s &bull; Hold 4s</p>
+    </div>
+    <div class="exercise-actions">
+      <button id="exerciseFinish" class="btn-primary" type="button">Finish Exercise</button>
+    </div>
+  </div>
+
+  <!-- Guided Study Mode Session Runner Modal -->
+  <div id="studyModal" class="study-modal" hidden role="dialog" aria-modal="true" aria-label="Study Session Runner">
+    <div class="study-modal-backdrop"></div>
+    <div class="study-modal-dialog">
+      <div class="study-modal-header">
+        <div class="study-header-title">
+          <span class="study-icon">🧪</span>
           <div>
-            <h3 id="facialPipelineHeading">FACIAL PIPELINE</h3>
-            <span class="pipeline-subtag">MediaPipe Face Mesh · 478 landmarks</span>
+            <h3>Study Mode Session Runner</h3>
+            <span class="study-subhead">Consent-First Human Calibration &amp; Validation Protocol</span>
           </div>
         </div>
-        <div class="diag-card-badges">
-          <span id="faceLiveTag" class="diag-badge idle">
-            <span class="badge-dot"></span> IDLE
-          </span>
-          <span class="diag-badge demo demo-tag" hidden>DEMO DATA</span>
+        <button id="studyModalClose" class="diag-close" title="Close Study Runner">✕</button>
+      </div>
+
+      <!-- Wizard Steps Indicator -->
+      <div class="study-stepper">
+        <div id="stepDot1" class="step-dot active"><span class="dot-num">1</span> Consent &amp; Setup</div>
+        <div class="step-line"></div>
+        <div id="stepDot2" class="step-dot"><span class="dot-num">2</span> Sensor QA</div>
+        <div class="step-line"></div>
+        <div id="stepDot3" class="step-dot"><span class="dot-num">3</span> Guided Protocol</div>
+        <div class="step-line"></div>
+        <div id="stepDot4" class="step-dot"><span class="dot-num">4</span> Summary &amp; Data</div>
+      </div>
+
+      <!-- STAGE 1: Consent & Participant Setup -->
+      <div id="studyStageConsent" class="study-stage active" aria-labelledby="consentHeading">
+        <div class="study-notice-box">
+          <h4 id="consentHeading">Participant Consent &amp; Privacy Guarantee</h4>
+          <div class="study-consent-text">
+            <p><strong>Purpose:</strong> You are invited to participate in an evaluation of on-device affective wellness
+              detection. The system estimates stress-related biometric markers (facial action units and vocal prosody)
+              in real time.</p>
+            <p><strong>What is recorded:</strong> <em>Strictly numeric features</em> (action unit values, head pose
+              angles, voice pitch, steadiness) and your survey ratings. <strong>NO video frames, raw audio recordings,
+                or facial landmark meshes are EVER saved.</strong></p>
+            <p><strong>Privacy &amp; Local Storage:</strong> All computation and logging occur strictly on this local
+              computer in local files (<code>study_data/</code>). Nothing is transmitted to external servers.</p>
+            <p><strong>Voluntary:</strong> Participation is voluntary. You may end the session or withdraw your data at
+              any time with complete data erasure.</p>
+          </div>
+          <fieldset class="study-checkbox-group" style="border:none; padding:0; margin:0;">
+            <legend class="sr-only" style="display:none;">Consent verifications</legend>
+            <label class="study-check-label">
+              <input type="checkbox" id="studyAdultCheck">
+              <span><strong>I confirm that I am 18 years of age or older</strong> (Adults only).</span>
+            </label>
+            <label class="study-check-label">
+              <input type="checkbox" id="studyConsentCheck">
+              <span><strong>I understand that audio and facial landmarks are extracted locally in real-time on this
+                  device with zero external transmission, and that raw video/audio is immediately discarded. I agree to
+                  complete 3-item self-report ratings following observation windows.</strong></span>
+            </label>
+          </fieldset>
+        </div>
+
+        <div class="study-form-grid">
+          <div class="study-field">
+            <label for="studyParticipantCode">Participant Code</label>
+            <input type="text" id="studyParticipantCode" class="study-input" placeholder="e.g. P01" autocomplete="off">
+            <span class="field-hint">Auto-generated sequential anonymous code</span>
+          </div>
+          <div class="study-field">
+            <label for="studyParticipantRole">Participant Role</label>
+            <select id="studyParticipantRole" class="study-select">
+              <option value="external" selected>External Participant</option>
+              <option value="team">Team Member</option>
+            </select>
+            <span class="field-hint">Identifies cohort for safety / developer bias analysis</span>
+          </div>
+          <div class="study-field">
+            <label for="studyParticipantGroup">Study Group</label>
+            <select id="studyParticipantGroup" class="study-select">
+              <option value="calibration" selected>Calibration Cohort</option>
+              <option value="validation">Validation Cohort</option>
+            </select>
+            <span class="field-hint">One participant cannot belong to both groups</span>
+          </div>
+        </div>
+
+        <div id="studyParticipantWarning" class="study-warning-banner" hidden></div>
+
+        <div class="study-action-bar">
+          <button id="btnProceedToQuality" class="btn-primary" type="button" disabled>Proceed to Sensor Quality Check
+            &rarr;</button>
         </div>
       </div>
 
-      <div class="diag-card-grid">
-        <!-- High-tech wireframe face mesh graphic -->
-        <div class="face-wireframe-col" aria-hidden="true">
-          <div class="face-map">
-            <canvas id="faceMiniCanvas" class="face-mini-canvas" width="120" height="96"></canvas>
-            <div id="faceEmptyState" class="face-empty-state">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" width="28" height="28">
-                <circle cx="12" cy="12" r="9"/>
-                <path d="M9 10h.01M15 10h.01M9.5 15c1 1 4 1 5 0"/>
-              </svg>
-              <span>No face detected</span>
+      <!-- STAGE 2: Sensor Quality Check (~1 min) -->
+      <div id="studyStageQuality" class="study-stage" hidden>
+        <div class="quality-check-container">
+          <div class="quality-left">
+            <h4>Pre-Session Sensor Responsiveness Check (~1 min)</h4>
+            <p class="section-desc">Verify facial action unit and vocal tracking before starting the protocol.</p>
+
+            <div class="qa-prompts-card">
+              <h5>Expression Prompts:</h5>
+              <ol class="qa-prompts-list">
+                <li><strong>1. Neutral Face:</strong> Relax facial muscles and look directly at screen.</li>
+                <li><strong>2. Brow Furrow:</strong> Knit eyebrows together (AU04 check).</li>
+                <li><strong>3. Eye Squint:</strong> Tighten lower eyelids (AU07 check).</li>
+                <li><strong>4. Lip Stretch / Smile:</strong> Stretch lips horizontally (AU20 check).</li>
+                <li><strong>5. Vocal Check:</strong> Say "One, two, three" aloud.</li>
+              </ol>
+            </div>
+
+            <div class="qa-checklist">
+              <div id="qaCheckCamera" class="qa-check-item fail"><span class="qa-icon">⚪</span> Camera stream active
+                &amp; visible</div>
+              <div id="qaCheckFace" class="qa-check-item fail"
+                title="Requires at least 95% face mesh detection rate across frames"><span class="qa-icon">⚪</span> Face
+                detected &ge; 95% of frames (<span id="qaFacePct">0%</span>)</div>
+              <div id="qaCheckAUs" class="qa-check-item fail"><span class="qa-icon">⚪</span> AUs responsive between
+                prompts (<span id="qaAuStatus">waiting</span>)</div>
+              <div id="qaCheckLight" class="qa-check-item fail"><span class="qa-icon">⚪</span> Lighting adequate (not
+                underexposed)</div>
+              <div id="qaCheckSpeech" class="qa-check-item fail"><span class="qa-icon">⚪</span> Microphone &amp; speech
+                detected (<span id="qaSpeechStatus">waiting</span>)</div>
             </div>
           </div>
-          <div id="faceRailStatus" class="face-rail-status waiting">
-            <i></i><span>Waiting for camera frames</span>
+
+          <div class="quality-right">
+            <div class="qa-meters-card">
+              <h5>Live Signal Meters</h5>
+              <div class="qa-meter-row">
+                <span class="qa-meter-label">AU04 Brow</span>
+                <div class="metric-track">
+                  <div id="qaAU04Bar" class="metric-fill cyan" style="width:0%"></div>
+                </div>
+                <span id="qaAU04Val" class="qa-meter-val">—</span>
+              </div>
+              <div class="qa-meter-row">
+                <span class="qa-meter-label">AU07 Lid</span>
+                <div class="metric-track">
+                  <div id="qaAU07Bar" class="metric-fill cyan" style="width:0%"></div>
+                </div>
+                <span id="qaAU07Val" class="qa-meter-val">—</span>
+              </div>
+              <div class="qa-meter-row">
+                <span class="qa-meter-label">AU15 Lip Dep.</span>
+                <div class="metric-track">
+                  <div id="qaAU15Bar" class="metric-fill cyan" style="width:0%"></div>
+                </div>
+                <span id="qaAU15Val" class="qa-meter-val">—</span>
+              </div>
+              <div class="qa-meter-row">
+                <span class="qa-meter-label">AU20 Lip Str.</span>
+                <div class="metric-track">
+                  <div id="qaAU20Bar" class="metric-fill cyan" style="width:0%"></div>
+                </div>
+                <span id="qaAU20Val" class="qa-meter-val">—</span>
+              </div>
+              <div class="qa-meter-row">
+                <span class="qa-meter-label">Head Pose</span>
+                <span id="qaPoseVal" class="qa-meter-val">Yaw —° Pitch —° Roll —°</span>
+              </div>
+              <div class="qa-meter-row">
+                <span class="qa-meter-label">Mic Energy</span>
+                <div class="metric-track">
+                  <div id="qaMicBar" class="metric-fill green" style="width:0%"></div>
+                </div>
+                <span id="qaMicVal" class="qa-meter-val">—</span>
+              </div>
+            </div>
+
+            <div id="qaGuidanceBox" class="qa-guidance-box info">
+              Center your face within the camera viewport and speak a short phrase to verify sensors.
+            </div>
           </div>
         </div>
 
-        <!-- Metric Bars -->
-        <div class="metrics-col">
-          <div class="metric-row">
-            <div class="metric-meta">
-              <span class="metric-code">AU04</span>
-              <span class="metric-label">Brow (lower)</span>
-              <span id="faceAU04Value" class="metric-num" title="Action Unit 04: Brow lowerer / furrow (0.00 - 1.00)">—</span>
-            </div>
-            <div class="metric-track"><div id="faceAU04Bar" class="metric-fill" style="width: 0%;"></div></div>
+        <div class="study-action-bar">
+          <button id="btnBackToConsent" class="btn-secondary" type="button">&larr; Back to Consent</button>
+          <button id="btnStartProtocol" class="btn-primary" type="button" disabled>Start 12-Minute Guided Protocol
+            &rarr;</button>
+        </div>
+      </div>
+
+      <!-- STAGE 3: Guided Protocol (4 x 3 min) -->
+      <div id="studyStageProtocol" class="study-stage" hidden>
+        <div class="protocol-runner-container">
+          <!-- Step tabs indicator -->
+          <div class="protocol-steps-nav">
+            <div id="protoStep1Pill" class="proto-step-pill active">1. Rest (3m)</div>
+            <div id="protoStep2Pill" class="proto-step-pill">2. Neutral Speech (3m)</div>
+            <div id="protoStep3Pill" class="proto-step-pill">3. Stressor Task (3m)</div>
+            <div id="protoStep4Pill" class="proto-step-pill">4. Recovery (3m)</div>
           </div>
 
-          <div class="metric-row">
-            <div class="metric-meta">
-              <span class="metric-code">AU07</span>
-              <span class="metric-label">Eyelid (tighten)</span>
-              <span id="faceAU07Value" class="metric-num" title="Action Unit 07: Lid tightener (0.00 - 1.00)">—</span>
+          <div class="protocol-card-main">
+            <div class="protocol-top-bar">
+              <div>
+                <span id="protocolStepBadge" class="protocol-badge">Step 1 of 4</span>
+                <h3 id="protocolStepTitle">Baseline Rest</h3>
+                <p id="protocolStepDesc" class="protocol-desc">Sit quietly, breathe naturally, and look towards the
+                  screen. Baseline calibration is recording.</p>
+              </div>
+              <div class="protocol-timer-wrap">
+                <div id="protocolCountdown" class="protocol-timer">03:00</div>
+                <span class="timer-sublabel">remaining in step</span>
+              </div>
             </div>
-            <div class="metric-track"><div id="faceAU07Bar" class="metric-fill" style="width: 0%;"></div></div>
+
+            <!-- Interactive Content Panel (Dynamic per step) -->
+            <div id="protocolContentPanel" class="protocol-content-panel">
+              <!-- Step 1: Rest Content -->
+              <div id="stepContentRest" class="step-content-pane">
+                <div class="rest-visual">
+                  <span class="rest-icon">🧘</span>
+                  <p>Relax, keep your eyes open, and breathe naturally. No action is required during this step.</p>
+                </div>
+              </div>
+
+              <!-- Step 2: Speech Content -->
+              <div id="stepContentSpeech" class="step-content-pane" hidden>
+                <div class="speech-prompts-box">
+                  <h4>Suggested Speaking Prompts:</h4>
+                  <ul>
+                    <li><strong>Daily Routine:</strong> Describe what you normally do from waking up to starting work or
+                      classes.</li>
+                    <li><strong>Favorite Film / Book:</strong> Summarize the plot of a movie or book you enjoyed
+                      recently.</li>
+                    <li><strong>Recipe:</strong> Walk through the exact steps to prepare your favorite dish.</li>
+                  </ul>
+                  <p class="field-hint">Speak in a normal, relaxed conversational tone.</p>
+                </div>
+              </div>
+
+              <!-- Step 3: Timed Stressor Task (Mental Arithmetic) -->
+              <div id="stepContentStressor" class="step-content-pane" hidden>
+                <div class="stressor-box">
+                  <div class="math-card">
+                    <div class="math-score-bar">
+                      <span>Speed Mental Arithmetic</span>
+                      <span id="mathScore">Correct: 0 &bull; Errors: 0</span>
+                    </div>
+                    <div id="mathEquation" class="math-equation">47 + 68 = ?</div>
+                    <div class="math-input-row">
+                      <input type="number" id="mathAnswerInput" class="study-input math-input"
+                        placeholder="Enter answer" autocomplete="off">
+                      <button id="btnMathSubmit" class="btn-primary" type="button">Submit</button>
+                    </div>
+                    <div id="mathFeedback" class="math-feedback" hidden aria-live="polite"></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Step 4: Recovery Content -->
+              <div id="stepContentRecovery" class="step-content-pane" hidden>
+                <div class="rest-visual">
+                  <span class="rest-icon">🌿</span>
+                  <p>Quiet recovery. Sit comfortably, look towards the screen, and allow your physiology to settle.</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="protocol-footer-bar">
+              <span class="blinded-pill">🔒 Blinding Active &bull; Numeric Features Logging</span>
+              <button id="btnSkipStep" class="btn-secondary" type="button"
+                title="Advance to next step for testing / early finish">Skip / Next Step &rarr;</button>
+            </div>
           </div>
 
-          <div class="metric-row">
-            <div class="metric-meta">
-              <span class="metric-code">AU15</span>
-              <span class="metric-label">Lip (corner)</span>
-              <span id="faceAU15Value" class="metric-num" title="Action Unit 15: Lip corner depressor (0.00 - 1.00)">—</span>
+          <!-- Post-Step EMA Survey Overlay -->
+          <div id="studyEmaOverlay" class="study-ema-overlay" hidden>
+            <div class="study-ema-dialog">
+              <div class="ema-header">
+                <span class="ema-icon">📝</span>
+                <div>
+                  <h4 id="emaSurveyStepTitle">Step Evaluation — Self-Report Rating</h4>
+                  <span class="ema-subhead">Please rate your experience during the completed step</span>
+                </div>
+              </div>
+
+              <div class="ema-questions-list">
+                <div class="ema-q-card">
+                  <p class="ema-q-text">1. How emotionally tense or stressed did you feel during this step?</p>
+                  <div class="ema-radio-group">
+                    <label><input type="radio" name="emaQ1" value="1" checked> 1<br><small>Not at all</small></label>
+                    <label><input type="radio" name="emaQ1" value="2"> 2<br><small>Mildly</small></label>
+                    <label><input type="radio" name="emaQ1" value="3"> 3<br><small>Moderately</small></label>
+                    <label><input type="radio" name="emaQ1" value="4"> 4<br><small>Noticeably</small></label>
+                    <label><input type="radio" name="emaQ1" value="5"> 5<br><small>Extremely</small></label>
+                  </div>
+                </div>
+
+                <div class="ema-q-card">
+                  <p class="ema-q-text">2. How mentally demanding was this step?</p>
+                  <div class="ema-radio-group">
+                    <label><input type="radio" name="emaQ2" value="1" checked> 1<br><small>Not at all</small></label>
+                    <label><input type="radio" name="emaQ2" value="2"> 2<br><small>Manageable</small></label>
+                    <label><input type="radio" name="emaQ2" value="3"> 3<br><small>Slightly strained</small></label>
+                    <label><input type="radio" name="emaQ2" value="4"> 4<br><small>Struggling</small></label>
+                    <label><input type="radio" name="emaQ2" value="5"> 5<br><small>Overwhelmed</small></label>
+                  </div>
+                </div>
+
+                <div class="ema-q-card">
+                  <p class="ema-q-text">3. Did you notice any physical tension (jaw, brow, shoulders, heart rate)?</p>
+                  <div class="ema-radio-group">
+                    <label><input type="radio" name="emaQ3" value="1" checked> 1<br><small>None</small></label>
+                    <label><input type="radio" name="emaQ3" value="2"> 2<br><small>Slight/Fleeting</small></label>
+                    <label><input type="radio" name="emaQ3" value="3"> 3<br><small>Mild</small></label>
+                    <label><input type="radio" name="emaQ3" value="4"> 4<br><small>Distinct tightness</small></label>
+                    <label><input type="radio" name="emaQ3" value="5"> 5<br><small>Severe</small></label>
+                  </div>
+                </div>
+              </div>
+
+              <div class="study-action-bar">
+                <button id="btnSubmitEmaSurvey" class="btn-primary" type="button">Save Rating &amp; Proceed
+                  &rarr;</button>
+              </div>
             </div>
-            <div class="metric-track"><div id="faceAU15Bar" class="metric-fill" style="width: 0%;"></div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- STAGE 4: QA Summary & Data Operations -->
+      <div id="studyStageSummary" class="study-stage" hidden>
+        <div class="qa-summary-container">
+          <div class="summary-top">
+            <span class="summary-check-icon">✅</span>
+            <h3>Study Session Complete</h3>
+            <p class="section-desc">Paired biometric observation windows and EMA survey ratings have been saved locally.
+            </p>
           </div>
 
-          <div class="metric-row">
-            <div class="metric-meta">
-              <span class="metric-code">AU20</span>
-              <span class="metric-label">Lip stretch</span>
-              <span id="faceAU20Value" class="metric-num" title="Action Unit 20: Lip stretcher (0.00 - 1.00)">—</span>
+          <div class="qa-summary-table-wrap">
+            <table class="qa-summary-table">
+              <caption class="sr-only" style="display:none;">Study Session Summary Quality Metrics</caption>
+              <tbody>
+                <tr>
+                  <th>Participant Code:</th>
+                  <td id="sumParticipantCode">—</td>
+                  <th>Group:</th>
+                  <td id="sumGroup">—</td>
+                </tr>
+                <tr>
+                  <th>Role:</th>
+                  <td id="sumRole">—</td>
+                  <th>Total Duration:</th>
+                  <td id="sumDuration">—</td>
+                </tr>
+                <tr>
+                  <th>Step 1 (Rest):</th>
+                  <td id="sumStep1Quality">—</td>
+                  <th>Step 2 (Speech):</th>
+                  <td id="sumStep2Quality">—</td>
+                </tr>
+                <tr>
+                  <th>Step 3 (Stressor):</th>
+                  <td id="sumStep3Quality">—</td>
+                  <th>Step 4 (Recovery):</th>
+                  <td id="sumStep4Quality">—</td>
+                </tr>
+                <tr>
+                  <th>Signal Quality:</th>
+                  <td id="sumSignalQuality">—</td>
+                  <th>Raw Media Storage:</th>
+                  <td>ZERO (Sanitized Numeric Only)</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="summary-actions-grid">
+            <button id="btnSummaryExportCsv" class="btn-primary" type="button">Download Anonymized CSV</button>
+            <button id="btnSummaryWithdraw" class="btn-danger" type="button">Withdraw Participant &amp; Erase
+              Data</button>
+            <button id="btnSummaryDone" class="btn-secondary" type="button">Finish &amp; Close Runner</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Application Layout -->
+  <main class="diag-shell" id="mainContainer">
+
+    <div class="page-head-row">
+      <h2 id="pageMainHeading" class="page-title">Live diagnostics</h2>
+      <span class="on-device-pill"
+        title="Face, voice, and reasoning run locally. Research mode can contact an external service only when enabled.">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+          <polyline points="9 12 11 14 15 10" />
+        </svg>
+        <span>On-device</span>
+      </span>
+    </div>
+
+    <div class="portal-stack">
+      <!-- Left Column (~60% Desktop, First on Mobile): Hero Camera, Narrow Voice Strip, Conversation -->
+      <section class="viewport-column" aria-label="Live Diagnostics Camera and Conversation">
+        <!-- Natural Full-Color Camera Viewport + Real-Time Mesh Overlay -->
+        <div id="viewportWrap" class="viewport-wrap loading">
+          <div class="viewport-glow" aria-hidden="true"></div>
+
+          <!-- Upper-left Camera Status Badge -->
+          <div id="videoLiveBadge" class="video-overlay-badge active" title="Webcam stream status">
+            <svg class="badge-cam-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M23 7l-7 5 7 5V7z" />
+              <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
+            </svg>
+            <span class="badge-dot"></span>
+            <span id="videoLiveText">CAMERA ON</span>
+          </div>
+
+          <!-- Upper-right Independent Face Mesh Visibility Switch -->
+          <div class="mesh-toggle-pill">
+            <label for="faceMeshToggle" class="mesh-toggle-label">Face mesh</label>
+            <label class="switch mesh-switch">
+              <input type="checkbox" id="faceMeshToggle" checked aria-label="Face mesh">
+              <span class="slider round"></span>
+            </label>
+          </div>
+
+          <!-- Live Mirror-Aligned Video & Landmark Canvas Overlay -->
+          <video id="video" autoplay muted playsinline></video>
+          <canvas id="landmarkOverlay" class="landmark-overlay" aria-hidden="true"></canvas>
+
+          <!-- Bottom Overlay Detection & FPS Bar -->
+          <div class="camera-bottom-bar">
+            <div class="cam-detect-status">
+              <span id="faceOverlayDot" class="cam-detect-dot idle"></span>
+              <span id="faceOverlayStatus">No face detected.</span>
             </div>
-            <div class="metric-track"><div id="faceAU20Bar" class="metric-fill" style="width: 0%;"></div></div>
+            <div id="cameraFpsValue" class="cam-fps-val" title="Live video frame rate">— FPS</div>
+          </div>
+
+          <!-- Graceful Placeholder States (loading, camera off, permission denied, session ended) -->
+          <div id="cameraPlaceholder" class="camera-placeholder" hidden>
+            <div class="placeholder-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="38" height="38">
+                <path d="M23 7l-7 5 7 5V7z" />
+                <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
+              </svg>
+            </div>
+            <div id="placeholderTitle" class="placeholder-title">Webcam Monitoring</div>
+            <div id="placeholderSubtext" class="placeholder-subtext">Start a private session to read facial movement and
+              voice cues. Pause the camera whenever you like.</div>
+          </div>
+        </div>
+
+        <!-- Compact Voice Activity Waveform Strip -->
+        <div class="waveform-wrap">
+          <span class="waveform-title">Voice activity</span>
+          <div class="waveform-canvas-box">
+            <canvas id="waveform" title="Microphone voice activity waveform"></canvas>
+          </div>
+        </div>
+
+        <!-- Recent Conversation Card -->
+        <div class="conversation-card">
+          <div class="conversation-head">
+            <div class="conv-title-wrap">
+              <svg class="conv-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+              </svg>
+              <strong>Conversation</strong>
+            </div>
+            <div class="conv-head-right">
+              <div id="modeChip" class="mode-chip conversation">
+                <span class="mode-indicator-dot"></span>
+                <span id="modeLabel">Conversation</span>
+                <button id="modeStop" class="mode-stop" title="Switch back to Conversation" type="button" hidden>Back to
+                  Conversation</button>
+              </div>
+              <span id="msgCountBadge" class="msg-count-chip">0 messages</span>
+            </div>
+          </div>
+          <div id="messages" class="transcript" role="log" aria-live="polite">
+            <div class="transcript-empty-prompt">Speak naturally to begin.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Column (~40% Desktop): Diagnostics Signal Cards -->
+      <aside id="diagnosticsRail" class="signal-rail diagnostics-view" aria-label="Diagnostics Panels">
+
+        <!-- 1. FACIAL SIGNALS PANEL -->
+        <section class="diag-card facial-card" aria-labelledby="facialPipelineHeading">
+          <div class="diag-card-head">
+            <div class="diag-card-title-group">
+              <div class="diag-card-icon-wrap" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+                  <path
+                    d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2" />
+                  <circle cx="9" cy="9" r="1.5" fill="currentColor" />
+                  <circle cx="15" cy="9" r="1.5" fill="currentColor" />
+                  <path d="M9 15c1.5 1 4.5 1 6 0" />
+                </svg>
+              </div>
+              <div>
+                <h3 id="facialPipelineHeading">Facial signals</h3>
+              </div>
+            </div>
+            <div class="diag-card-badges">
+              <span id="faceLiveTag" class="diag-badge idle">
+                <span class="badge-dot"></span> Idle
+              </span>
+              <span class="diag-badge demo demo-tag" hidden>DEMO DATA</span>
+            </div>
+          </div>
+
+          <div class="metrics-col">
+            <div class="metric-row">
+              <div class="metric-meta">
+                <span class="metric-label" title="Action Unit 04: Brow lowerer / furrow (0.00 - 1.00)">Brow lower</span>
+                <div class="metric-bar-inline">
+                  <div class="metric-track">
+                    <div id="faceAU04Bar" class="metric-fill" style="width: 0%;"></div>
+                  </div>
+                  <span id="faceAU04Value" class="metric-num"
+                    title="Action Unit 04: Brow lowerer / furrow (0.00 - 1.00)">—</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="metric-row">
+              <div class="metric-meta">
+                <span class="metric-label" title="Action Unit 07: Lid tightener (0.00 - 1.00)">Lid tighten</span>
+                <div class="metric-bar-inline">
+                  <div class="metric-track">
+                    <div id="faceAU07Bar" class="metric-fill" style="width: 0%;"></div>
+                  </div>
+                  <span id="faceAU07Value" class="metric-num"
+                    title="Action Unit 07: Lid tightener (0.00 - 1.00)">—</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="metric-row">
+              <div class="metric-meta">
+                <span class="metric-label" title="Action Unit 15: Lip corner depressor (0.00 - 1.00)">Lip corner
+                  depress</span>
+                <div class="metric-bar-inline">
+                  <div class="metric-track">
+                    <div id="faceAU15Bar" class="metric-fill" style="width: 0%;"></div>
+                  </div>
+                  <span id="faceAU15Value" class="metric-num"
+                    title="Action Unit 15: Lip corner depressor (0.00 - 1.00)">—</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="metric-row">
+              <div class="metric-meta">
+                <span class="metric-label" title="Action Unit 20: Lip stretcher (0.00 - 1.00)">Lip stretch</span>
+                <div class="metric-bar-inline">
+                  <div class="metric-track">
+                    <div id="faceAU20Bar" class="metric-fill" style="width: 0%;"></div>
+                  </div>
+                  <span id="faceAU20Value" class="metric-num"
+                    title="Action Unit 20: Lip stretcher (0.00 - 1.00)">—</span>
+                </div>
+              </div>
+            </div>
           </div>
 
           <div class="pose-box">
             <span class="pose-label">Head pose</span>
-            <span id="facePoseValue" class="pose-coords" title="Head orientation in degrees (Yaw, Pitch, Roll)">Yaw —° &nbsp; Pitch —° &nbsp; Roll —°</span>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 2. VOICE SIGNALS PANEL -->
-    <section class="diag-card voice-card" aria-labelledby="voicePipelineHeading">
-      <div class="diag-card-head">
-        <div class="diag-card-title-group">
-          <div class="diag-card-icon-wrap" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
-              <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
-              <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
-            </svg>
-          </div>
-          <div>
-            <h3 id="voicePipelineHeading">VOICE PIPELINE</h3>
-            <span class="pipeline-subtag">16 kHz PCM DSP · Silero VAD</span>
-          </div>
-        </div>
-        <div class="diag-card-badges">
-          <span id="voiceLiveTag" class="diag-badge idle">
-            <span class="badge-dot"></span> IDLE
-          </span>
-          <span class="diag-badge demo demo-tag" hidden>DEMO DATA</span>
-        </div>
-      </div>
-
-      <div class="diag-card-grid">
-        <!-- Visualizer & Hardware Indicators -->
-        <div class="voice-indicators-col">
-          <div class="indicator-pills-wrap">
-            <span id="micPill" class="indicator-pill on">
-              <span class="pill-dot"></span> Mic (on)
-            </span>
-            <span id="vadPill" class="indicator-pill vad">
-              <span class="pill-dot"></span> VAD
-            </span>
+            <span id="facePoseValue" class="pose-coords" title="Head orientation in degrees (Yaw, Pitch, Roll)">Yaw —°
+              Pitch —° Roll —°</span>
           </div>
 
-          <div class="sparkline-wrap" aria-hidden="true">
-            <canvas id="voiceSparkline" width="130" height="48"></canvas>
-            <span class="sparkline-label">SPECTRUM</span>
+          <div id="faceRailStatus" class="face-rail-status waiting">
+            <i></i><span>No face detected.</span>
           </div>
-        </div>
+        </section>
 
-        <!-- Acoustic Metric Bars -->
-        <div class="metrics-col">
-          <div class="metric-row">
-            <div class="metric-meta">
+        <!-- 2. VOICE SIGNALS PANEL -->
+        <section class="diag-card voice-card" aria-labelledby="voicePipelineHeading">
+          <div class="diag-card-head">
+            <div class="diag-card-title-group">
+              <div class="diag-card-icon-wrap" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+                  <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                </svg>
+              </div>
+              <div>
+                <h3 id="voicePipelineHeading">Voice signals</h3>
+              </div>
+            </div>
+            <div class="diag-card-badges">
+              <span id="voiceLiveTag" class="diag-badge idle">
+                <span class="badge-dot"></span> Idle
+              </span>
+              <span class="diag-badge demo demo-tag" hidden>DEMO DATA</span>
+            </div>
+          </div>
+
+          <div class="voice-metrics-list">
+            <div class="voice-stat-row">
               <span class="metric-label">Voice activity</span>
-              <span id="voiceActivityValue" class="metric-num" title="Voice activity ratio from Silero VAD (0% - 100%)">—</span>
+              <div class="metric-bar-inline">
+                <div class="metric-track">
+                  <div id="voiceActivityBar" class="metric-fill periwinkle" style="width: 0%;"></div>
+                </div>
+                <span id="voiceActivityValue" class="metric-num"
+                  title="Voice activity ratio from Silero VAD (0% - 100%)">—</span>
+              </div>
             </div>
-            <div class="metric-track"><div id="voiceActivityBar" class="metric-fill cyan" style="width: 0%;"></div></div>
-          </div>
 
-          <div class="metric-row">
-            <div class="metric-meta">
+            <div class="voice-stat-row">
               <span class="metric-label">Pitch variability</span>
-              <span id="voicePitchValue" class="metric-num" title="Pitch variability (ΔF0 standard deviation in Hz)">—</span>
+              <div class="metric-bar-inline">
+                <div class="metric-track">
+                  <div id="voicePitchBar" class="metric-fill periwinkle" style="width: 0%;"></div>
+                </div>
+                <span id="voicePitchValue" class="metric-num"
+                  title="Pitch variability: standard deviation of F0 in Hz">—</span>
+              </div>
             </div>
-            <div class="metric-track"><div id="voicePitchBar" class="metric-fill cyan" style="width: 0%;"></div></div>
-          </div>
 
-          <div class="metric-row">
-            <div class="metric-meta">
+            <div class="voice-stat-row">
               <span class="metric-label">Speech pace</span>
-              <span id="voicePaceValue" class="metric-num" title="Speech pace proxy: energy envelope syllable burst rate (relative bursts/s)">—</span>
+              <div class="metric-bar-inline">
+                <div class="metric-track">
+                  <div id="voicePaceBar" class="metric-fill periwinkle" style="width: 0%;"></div>
+                </div>
+                <span id="voicePaceValue" class="metric-num"
+                  title="Speech pace proxy: syllable burst rate (bursts/s)">—</span>
+              </div>
             </div>
-            <div class="metric-track"><div id="voicePaceBar" class="metric-fill cyan" style="width: 0%;"></div></div>
-          </div>
 
-          <div class="metric-row">
-            <div class="metric-meta">
+            <div class="voice-stat-row">
               <span class="metric-label">Steadiness</span>
-              <span id="voiceSteadinessValue" class="metric-num" title="Voice steadiness: acoustic stability score based on jitter and shimmer perturbation (0.00 - 1.00)">—</span>
+              <div class="metric-bar-inline">
+                <div class="metric-track">
+                  <div id="voiceSteadinessBar" class="metric-fill periwinkle" style="width: 0%;"></div>
+                </div>
+                <span id="voiceSteadinessValue" class="metric-num"
+                  title="Voice steadiness: jitter/shimmer stability (0.00 - 1.00)">—</span>
+              </div>
             </div>
-            <div class="metric-track"><div id="voiceSteadinessBar" class="metric-fill cyan" style="width: 0%;"></div></div>
           </div>
-        </div>
-      </div>
-    </section>
 
-    <!-- 3. ON-DEVICE STATUS PANEL -->
-    <section class="diag-card reasoner-card" aria-labelledby="localReasonerHeading">
-      <div class="diag-card-head">
-        <div class="diag-card-title-group">
-          <div class="diag-card-icon-wrap" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
-              <rect x="4" y="4" width="16" height="16" rx="2"/>
-              <rect x="9" y="9" width="6" height="6"/>
-              <line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/>
-              <line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/>
-              <line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/>
-              <line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/>
-            </svg>
+          <div class="voice-status-strip">
+            <span id="micPill" class="indicator-pill on"><span class="pill-dot"></span> Mic (on)</span>
+            <span id="vadPill" class="indicator-pill vad"><span class="pill-dot"></span> VAD</span>
+            <canvas id="voiceSparkline" class="mini-sparkline-hidden" width="100" height="24"
+              aria-hidden="true"></canvas>
           </div>
-          <div>
-            <h3 id="localReasonerHeading">LOCAL REASONER</h3>
-            <span class="pipeline-subtag">Gemma 4 E2B · On-device</span>
-          </div>
-        </div>
-        <div class="diag-card-badges">
-          <span class="on-device-badge">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="12" height="12">
-              <rect x="2" y="3" width="20" height="14" rx="2" ry="2"/>
-              <line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>
-            </svg>
-            On-device
-          </span>
-          <span class="diag-badge demo demo-tag" hidden>DEMO DATA</span>
-        </div>
-      </div>
+        </section>
 
-      <div class="diag-card-grid reasoner-grid">
-        <!-- Isometric 3D Microchip SVG -->
-        <div class="chipset-col" aria-hidden="true">
-          <div class="chipset-graphic">
-            <svg viewBox="0 0 120 100" width="110" height="92" role="presentation">
-              <defs>
-                <linearGradient id="chipBase" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0" stop-color="#1e293b"/>
-                  <stop offset="1" stop-color="#0f172a"/>
-                </linearGradient>
-                <linearGradient id="chipTop" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0" stop-color="#38bdf8"/>
-                  <stop offset=".5" stop-color="#6366f1"/>
-                  <stop offset="1" stop-color="#34d399"/>
-                </linearGradient>
-              </defs>
-              <!-- Isometric layers -->
-              <polygon points="60,18 102,40 60,62 18,40" fill="url(#chipBase)" stroke="rgba(56,189,248,0.4)" stroke-width="1.5"/>
-              <polygon points="18,40 60,62 60,72 18,50" fill="#090d16" stroke="rgba(56,189,248,0.2)"/>
-              <polygon points="60,62 102,40 102,50 60,72" fill="#0f172a" stroke="rgba(56,189,248,0.2)"/>
-              
-              <!-- Floating core -->
-              <polygon points="60,26 88,40 60,54 32,40" fill="rgba(15,23,42,0.9)" stroke="url(#chipTop)" stroke-width="1.8"/>
-              <circle cx="60" cy="40" r="4" fill="#38bdf8" filter="drop-shadow(0 0 6px #38bdf8)"/>
-              
-              <!-- Circuit lines -->
-              <line x1="60" y1="26" x2="60" y2="18" stroke="#38bdf8" stroke-width="1.2"/>
-              <line x1="88" y1="40" x2="102" y2="40" stroke="#818cf8" stroke-width="1.2"/>
-              <line x1="32" y1="40" x2="18" y2="40" stroke="#34d399" stroke-width="1.2"/>
-              <line x1="60" y1="54" x2="60" y2="62" stroke="#38bdf8" stroke-width="1.2"/>
-            </svg>
-          </div>
-        </div>
-
-        <!-- Verification Checklist -->
-        <div class="verification-col">
-          <ul class="verification-list">
-            <li>
-              <span class="check-icon">✓</span>
-              <div class="verify-text">
-                <span class="verify-title">Local model ready</span>
-                <span id="modelReadyVal" class="verify-val" title="LLM reasoner build and availability">Checking model...</span>
+        <!-- 3. LOCAL MODEL STATUS PANEL -->
+        <section class="diag-card reasoner-card" aria-labelledby="localReasonerHeading">
+          <div class="diag-card-head">
+            <div class="diag-card-title-group">
+              <div class="diag-card-icon-wrap" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+                  <rect x="4" y="4" width="16" height="16" rx="2" />
+                  <rect x="9" y="9" width="6" height="6" />
+                  <line x1="9" y1="1" x2="9" y2="4" />
+                  <line x1="15" y1="1" x2="15" y2="4" />
+                  <line x1="9" y1="20" x2="9" y2="23" />
+                  <line x1="15" y1="20" x2="15" y2="23" />
+                  <line x1="20" y1="9" x2="23" y2="9" />
+                  <line x1="20" y1="14" x2="23" y2="14" />
+                  <line x1="1" y1="9" x2="4" y2="9" />
+                  <line x1="1" y1="14" x2="4" y2="14" />
+                </svg>
               </div>
-            </li>
-            <li>
-              <span class="check-icon">✓</span>
-              <div class="verify-text">
-                <span class="verify-title">Feature schema valid</span>
-                <span id="schemaValidVal" class="verify-val" title="Diagnostics schema specification">Diagnostics schema v1.0</span>
+              <div>
+                <h3 id="localReasonerHeading">Local model</h3>
+                <span id="modelReadyVal" class="pipeline-subtag">Checking local model...</span>
               </div>
-            </li>
+            </div>
+            <div class="diag-card-badges">
+              <span id="modelStatusBadge" class="diag-badge idle">
+                <span class="badge-dot"></span> Checking...
+              </span>
+              <span class="diag-badge demo demo-tag" hidden>DEMO DATA</span>
+            </div>
+          </div>
+
+          <ul class="verification-list compact-verify">
             <li id="baselineListItem">
               <span id="baselineCheckIcon" class="check-icon neutral">⚪</span>
               <div class="verify-text">
-                <span class="verify-title">Baseline active</span>
-                <span id="baselineActiveVal" class="verify-val" title="Calibration baseline mode">calibrating (0/60 s)</span>
+                <span class="verify-title">Baseline</span>
+                <span id="baselineActiveVal" class="verify-val neutral">calibrating (0/60 s)</span>
               </div>
             </li>
-            <li>
-              <span class="check-icon">✓</span>
+            <li id="schemaListItem">
+              <span id="schemaCheckIcon" class="check-icon neutral">⚪</span>
               <div class="verify-text">
-                <span class="verify-title">Private / on-device</span>
-                <span id="privateStateVal" class="verify-val" title="Network privacy audit: count of external non-local browser requests">Non-local requests: 0 (100% on-device)</span>
+                <span class="verify-title" id="schemaValidVal">Checking schema...</span>
+                <span id="privateStateVal" class="verify-val">Non-local requests: 0 (100% on-device)</span>
               </div>
             </li>
           </ul>
-        </div>
-      </div>
 
-      <!-- Quick Controls Strip -->
-      <div class="reasoner-controls-strip">
-        <div class="ctrl-group">
-          <label for="wellnessSensitivityQuick" class="ctrl-label">Sensitivity</label>
-          <select id="wellnessSensitivityQuick" class="mini-select">
-            <option value="conservative">Conservative</option>
-            <option value="balanced" selected>Balanced</option>
-            <option value="sensitive">Sensitive</option>
-          </select>
-        </div>
-        <div class="ctrl-group">
-          <label for="wellnessMuteToggleQuick" class="ctrl-label">Mute alerts</label>
-          <label class="switch mini-switch">
-            <input type="checkbox" id="wellnessMuteToggleQuick">
-            <span class="slider round"></span>
-          </label>
-        </div>
-      </div>
-    </section>
-  </aside>
-
-  <!-- Right Column: Wellness Overview Rail (Switchable Tab) -->
-  <aside id="wellnessRail" class="signal-rail wellness-view" hidden aria-label="Wellness Overview Panels">
-    <div class="rail-header">
-      <div class="rail-header-title">
-        <div class="rail-eyebrow">AFFECTIVE WELLNESS</div>
-        <h2>Wellness Overview</h2>
-      </div>
-      <span class="rail-sublabel">Personal monitoring & resets</span>
-    </div>
-
-    <!-- Blinding Notice during Active Study Session -->
-    <div id="studyBlindedOverlay" class="study-blinded-banner" hidden>
-      <div class="blinded-icon">🔒</div>
-      <h4>Study Protocol Active · Blinded</h4>
-      <p>Real-time affective telemetry and wellness interventions are blinded to prevent participant confirmation bias. Background numeric logging remains active.</p>
-    </div>
-
-    <!-- Current Affective State Tier Card -->
-    <section class="diag-card wellness-tier-card" aria-labelledby="affectiveStateHeading">
-      <div class="diag-card-head compact-head">
-        <div>
-          <div class="rail-eyebrow">CURRENT ASSESSMENT</div>
-          <h3 id="affectiveStateHeading">Affective State</h3>
-        </div>
-        <span id="wellnessStateTier" class="tier-pill tier-relaxed">
-          <span class="pill-dot"></span> Relaxed
-        </span>
-      </div>
-      <p id="wellnessStateReason" class="tier-reason">Bimodal cues within relaxed baseline limits. No sustained elevated tension observed.</p>
-      <div class="tier-levels-bar" aria-hidden="true">
-        <div id="tierSegmentRelaxed" class="tier-seg active">Relaxed</div>
-        <div id="tierSegmentElevated" class="tier-seg">Elevated</div>
-        <div id="tierSegmentHigh" class="tier-seg">High</div>
-        <div id="tierSegmentInsufficient" class="tier-seg">Low Signal</div>
-      </div>
-    </section>
-
-    <!-- 60-Minute Stress Trajectory Card -->
-    <section class="diag-card history-card" aria-labelledby="historyHeading">
-      <div class="diag-card-head compact-head">
-        <div>
-          <div class="rail-eyebrow">SESSION TRAJECTORY</div>
-          <h3 id="historyHeading">60-Min Trend</h3>
-        </div>
-        <span class="local-chip"><i></i> 100% LOCAL</span>
-      </div>
-      <div class="history-canvas-wrap">
-        <canvas id="wellnessHistoryCanvas" width="320" height="68"></canvas>
-      </div>
-      <div class="history-meta">
-        <span id="wellnessHistorySummary">Trajectory: Baseline steady · 0 alerts</span>
-        <span class="history-window">Past 60 mins</span>
-      </div>
-    </section>
-
-    <!-- Signal Fusion Step Overview -->
-    <section class="diag-card fusion-panel-card" aria-labelledby="fusionHeading">
-      <div class="diag-card-head compact-head">
-        <div>
-          <div class="rail-eyebrow">HOW PARLOR MONITORS</div>
-          <h3 id="fusionHeading">Signal fusion</h3>
-        </div>
-        <span class="local-chip"><i></i> ON-DEVICE</span>
-      </div>
-      <div class="fusion-step">
-        <span class="fusion-icon face-icon">⌁</span>
-        <div><strong>Facial movement</strong><small>Brow · eyelids · lips · head pose</small></div>
-        <span id="faceFusionState" class="fusion-state">IDLE</span>
-      </div>
-      <div class="fusion-step">
-        <span class="fusion-icon voice-icon">∿</span>
-        <div><strong>Voice features</strong><small>Pitch · pace · steadiness</small></div>
-        <span id="voiceFusionState" class="fusion-state">IDLE</span>
-      </div>
-      <div class="fusion-step">
-        <span class="fusion-icon reason-icon">✳</span>
-        <div><strong>Local reasoning</strong><small>Explains patterns against baseline</small></div>
-        <span id="reasonFusionState" class="fusion-state">IDLE</span>
-      </div>
-      <div class="fusion-note">
-        <span>i</span>
-        <p>Parlor observes sustained patterns across consecutive cycles and never alerts on transient spikes.</p>
-      </div>
-    </section>
-
-    <!-- Guided Breathing Reset Launcher Card -->
-    <section class="diag-card exercise-launcher-card">
-      <div class="diag-card-head">
-        <div class="diag-card-title-group">
-          <div class="diag-card-icon-wrap">🫁</div>
-          <div>
-            <h3>2-Minute Box Breathing</h3>
-            <span class="pipeline-subtag">Autonomous physiological reset</span>
+          <!-- Quick Settings Strip (Sensitivity & Mute Alerts Accessible) -->
+          <div class="reasoner-controls-strip">
+            <div class="ctrl-group">
+              <label for="wellnessSensitivityQuick" class="ctrl-label">Sensitivity</label>
+              <select id="wellnessSensitivityQuick" class="mini-select">
+                <option value="conservative">Conservative</option>
+                <option value="balanced" selected>Balanced</option>
+                <option value="sensitive">Sensitive</option>
+              </select>
+            </div>
+            <div class="ctrl-group">
+              <label for="wellnessMuteToggleQuick" class="ctrl-label">Mute alerts</label>
+              <label class="switch mini-switch">
+                <input type="checkbox" id="wellnessMuteToggleQuick">
+                <span class="slider round"></span>
+              </label>
+            </div>
           </div>
+        </section>
+      </aside>
+
+      <!-- Right Column: Wellness Overview Rail (Switchable Tab) -->
+      <aside id="wellnessRail" class="signal-rail wellness-view" hidden aria-label="Wellness Overview Panels">
+        <div class="rail-header">
+          <div class="rail-header-title">
+            <div class="rail-eyebrow">AFFECTIVE WELLNESS</div>
+            <h2>Wellness Overview</h2>
+          </div>
+          <span class="rail-sublabel">Personal monitoring &amp; resets</span>
+        </div>
+
+        <!-- Blinding Notice during Active Study Session -->
+        <div id="studyBlindedOverlay" class="study-blinded-banner" hidden>
+          <div class="blinded-icon">🔒</div>
+          <h4>Study Protocol Active · Blinded</h4>
+          <p>Real-time affective telemetry and wellness interventions are blinded to prevent participant confirmation
+            bias. Background numeric logging remains active.</p>
+        </div>
+
+        <!-- Current Affective State Tier Card -->
+        <section class="diag-card wellness-tier-card" aria-labelledby="affectiveStateHeading">
+          <div class="diag-card-head compact-head">
+            <div>
+              <div class="rail-eyebrow">CURRENT ASSESSMENT</div>
+              <h3 id="affectiveStateHeading">Affective State</h3>
+            </div>
+            <span id="wellnessStateTier" class="tier-pill tier-idle">
+              <span class="pill-dot"></span> —
+            </span>
+          </div>
+          <p id="wellnessStateReason" class="tier-reason">Awaiting live facial and vocal observation.</p>
+          <div class="tier-levels-bar" aria-hidden="true">
+            <div id="tierSegmentRelaxed" class="tier-seg">Relaxed</div>
+            <div id="tierSegmentElevated" class="tier-seg">Elevated</div>
+            <div id="tierSegmentHigh" class="tier-seg">High</div>
+            <div id="tierSegmentInsufficient" class="tier-seg">Low Signal</div>
+          </div>
+        </section>
+
+        <!-- 60-Minute Stress Trajectory Card -->
+        <section class="diag-card history-card" aria-labelledby="historyHeading">
+          <div class="diag-card-head compact-head">
+            <div>
+              <div class="rail-eyebrow">SESSION TRAJECTORY</div>
+              <h3 id="historyHeading">60-Min Trend</h3>
+            </div>
+            <span class="local-chip"><i></i> 100% LOCAL</span>
+          </div>
+          <div class="history-canvas-wrap">
+            <canvas id="wellnessHistoryCanvas" width="320" height="68"></canvas>
+          </div>
+          <div class="history-meta">
+            <span id="wellnessHistorySummary">Trajectory: —</span>
+            <span class="history-window">Past 60 mins</span>
+          </div>
+        </section>
+
+        <!-- Signal Fusion Step Overview -->
+        <section class="diag-card fusion-panel-card" aria-labelledby="fusionHeading">
+          <div class="diag-card-head compact-head">
+            <div>
+              <div class="rail-eyebrow">HOW PARLOR MONITORS</div>
+              <h3 id="fusionHeading">Signal fusion</h3>
+            </div>
+            <span class="local-chip"><i></i> ON-DEVICE</span>
+          </div>
+          <div class="fusion-step">
+            <span class="fusion-icon face-icon">⌁</span>
+            <div><strong>Facial movement</strong><small>Brow · eyelids · lips · head pose</small></div>
+            <span id="faceFusionState" class="fusion-state">IDLE</span>
+          </div>
+          <div class="fusion-step">
+            <span class="fusion-icon voice-icon">∿</span>
+            <div><strong>Voice features</strong><small>Pitch · pace · steadiness</small></div>
+            <span id="voiceFusionState" class="fusion-state">IDLE</span>
+          </div>
+          <div class="fusion-step">
+            <span class="fusion-icon reason-icon">✳</span>
+            <div><strong>Local reasoning</strong><small>Explains patterns against baseline</small></div>
+            <span id="reasonFusionState" class="fusion-state">IDLE</span>
+          </div>
+          <div class="fusion-note">
+            <span>i</span>
+            <p>Parlor observes sustained patterns across consecutive cycles and never alerts on transient spikes.</p>
+          </div>
+        </section>
+
+        <!-- Guided Breathing Reset Launcher Card -->
+        <section class="diag-card exercise-launcher-card">
+          <div class="diag-card-head">
+            <div class="diag-card-title-group">
+              <div class="diag-card-icon-wrap">🫁</div>
+              <div>
+                <h3>2-Minute Box Breathing</h3>
+                <span class="pipeline-subtag">Autonomous physiological reset</span>
+              </div>
+            </div>
+          </div>
+          <p class="reset-desc">A guided 4-4-4-4 cyclic pacer designed to lower autonomic nervous system arousal during
+            focused work sessions.</p>
+          <button id="startExerciseQuick" class="btn-primary start-reset-btn" type="button">Start Breathing
+            Reset</button>
+        </section>
+      </aside>
+    </div>
+
+    <!-- Bottom Session & Device Controls Bar -->
+    <div class="controls" role="region" aria-label="Session Controls">
+      <div class="controls-left-state">
+        <div class="state-indicator">
+          <div id="stateDot" class="dot loading"></div>
+          <span id="stateText">Loading...</span>
         </div>
       </div>
-      <p class="reset-desc">A guided 4-4-4-4 cyclic pacer designed to lower autonomic nervous system arousal during focused work sessions.</p>
-      <button id="startExerciseQuick" class="btn-primary start-reset-btn" type="button">Start Breathing Reset</button>
-    </section>
-  </aside>
 
-</main>
+      <div class="controls-center-actions">
+        <button id="cameraToggle" class="ctrl-btn camera-toggle active" type="button" title="Toggle Webcam">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+            <path d="M23 7l-7 5 7 5V7z" />
+            <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
+          </svg>
+          <span id="cameraToggleText">Camera on</span>
+        </button>
 
-<footer class="app-footer">
-  <p>Observable signals only. Not a medical or emotional diagnosis.</p>
-</footer>
+        <button id="micBtn" class="ctrl-btn mic-toggle active" type="button" title="Microphone Active (Click to mute)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+            <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+            <line x1="12" y1="19" x2="12" y2="23" />
+            <line x1="8" y1="23" x2="16" y2="23" />
+          </svg>
+          <span id="micToggleText">Mic on</span>
+        </button>
 
-<script src="/static/vendor/ort.min.js"></script>
-<script src="/static/vendor/bundle.min.js"></script>
-<script src="/static/app.js"></script>
+        <span class="ctrl-divider" aria-hidden="true"></span>
+
+        <button id="endSessionBtn" class="ctrl-btn end-session-btn" type="button"
+          title="Release camera and microphone and end session">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15">
+            <rect x="5" y="5" width="14" height="14" rx="2" />
+          </svg>
+          <span>End session</span>
+        </button>
+      </div>
+
+      <div class="controls-right-disclaimer">
+        <span>Observable signals only. Not a medical diagnosis.</span>
+      </div>
+    </div>
+
+  </main>
+
+  <script src="/static/vendor/ort.min.js"></script>
+  <script src="/static/vendor/bundle.min.js"></script>
+  <script src="/static/mesh_topology.js?v=20261205r4"></script>
+  <script src="/static/app.js?v=20261205r4"></script>
 </body>
+
 </html>

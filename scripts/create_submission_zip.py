@@ -74,6 +74,10 @@ EXCLUDED_FILES = {
     "wellness_history.db",
     "latest_features.json",
     "ema_validation_trials.json",
+    "toy_ema_records.json",
+    "performance_trace.json",
+    "matrix_server.log",
+    "perf_server.log",
 }
 
 

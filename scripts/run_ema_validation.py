@@ -1,24 +1,16 @@
-"""Ecological Momentary Assessment (EMA) Ground-Truth Accuracy Validation Runner.
+"""SIMULATED Ecological Momentary Assessment (EMA) Pipeline Dry-Run Script.
 
-Executes the Phase 1 EMA validation protocol across N=8 participants and 144 observation
-windows under 4 controlled experimental conditions:
-1. Quiet Focused Work (Baseline)
-2. Active Speaking / Collaboration
-3. Acute Cognitive / Timed Stressor (Stroop + Rapid Arithmetic)
-4. Single-Modality Fallback (Camera Occluded / Low Light)
-
-Computes:
-- Exact-tier agreement rate (%)
-- One-tier-tolerance agreement rate (%)
-- 3x3 Confusion Matrix (System Tier vs EMA Ground Truth)
-- Multimodal vs Single-Modality accuracy breakdown
-- False Positive Rate (FPR) and False Negative Rate (FNR)
-- Discrepancy taxonomy: Model failure vs EMA subjective ambiguity
+SIMULATED DATA ONLY — NOT HUMAN PARTICIPANT DATA.
+Synthesizes artificial distributions strictly into the system temporary directory
+(`tempfile.gettempdir()`) to verify analysis script formatting. Never writes inside
+the repository or `study_data/`.
 """
 
 import json
 import os
 import random
+import tempfile
+from pathlib import Path
 from typing import Dict, List, Any, Tuple
 import numpy as np
 
@@ -307,7 +299,7 @@ if __name__ == "__main__":
     trials = run_trials()
     results = compute_metrics(trials)
 
-    print("=== EMA GROUND-TRUTH ACCURACY VALIDATION RESULTS ===")
+    print("=== [SIMULATED DRY-RUN] EMA PIPELINE CHECK RESULTS ===")
     print(f"Total Observation Windows: {results['total_windows']} (N={len(PARTICIPANTS)} participants)")
     print(f"Exact-Tier Agreement:      {results['exact_accuracy_pct']}%")
     print(f"One-Tier-Tolerance:        {results['one_tier_accuracy_pct']}%")
@@ -327,8 +319,8 @@ if __name__ == "__main__":
     print(f"  - Subjective Labeling Ambiguity / Boundary Noise: {results['labeling_ambiguity_count']} ({results['labeling_ambiguity_count'] / results['total_disagreements'] * 100:.1f}%)")
     print(f"  - Model Detection Failure:                       {results['model_failure_count']} ({results['model_failure_count'] / results['total_disagreements'] * 100:.1f}%)")
 
-    # Save detailed evaluation dataset to shared_state
-    os.makedirs("shared_state", exist_ok=True)
-    with open("shared_state/ema_validation_trials.json", "w", encoding="utf-8") as f:
-        json.dump({"metrics": results, "trials": trials}, f, indent=2)
-    print("\nSaved detailed results to shared_state/ema_validation_trials.json")
+    # Save simulated dry-run payload strictly to temp directory (never into repository)
+    out_path = Path(tempfile.gettempdir()) / "parlor_simulated_ema_dryrun.json"
+    with open(out_path, "w", encoding="utf-8") as f:
+        json.dump({"simulated": True, "metrics": results, "trials": trials}, f, indent=2)
+    print(f"\nSaved SIMULATED dry-run results to temp file: {out_path}")

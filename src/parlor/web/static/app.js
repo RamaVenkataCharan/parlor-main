@@ -20,7 +20,14 @@ const landmarkCtx = landmarkCanvas ? landmarkCanvas.getContext('2d') : null;
 const voiceSparklineCanvas = $('voiceSparkline');
 const voiceSparklineCtx = voiceSparklineCanvas ? voiceSparklineCanvas.getContext('2d') : null;
 const videoLiveBadge = $('videoLiveBadge');
+const faceMeshToggle = $('faceMeshToggle');
+const faceOverlayDot = $('faceOverlayDot');
+const faceOverlayStatus = $('faceOverlayStatus');
+const cameraFpsValue = $('cameraFpsValue');
+const modelStatusBadge = $('modelStatusBadge');
 const micBtn = $('micBtn');
+const endSessionBtn = $('endSessionBtn');
+const pageMainHeading = $('pageMainHeading');
 const msgCountBadge = $('msgCountBadge');
 const diagFaceDemoBadge = $('diagFaceDemoBadge');
 const diagVoiceDemoBadge = $('diagVoiceDemoBadge');
@@ -32,6 +39,7 @@ const modelReadyVal = $('modelReadyVal');
 const schemaValidVal = $('schemaValidVal');
 const baselineActiveVal = $('baselineActiveVal');
 const privateStateVal = $('privateStateVal');
+const VIDEO_MIRRORED = true;
 
 // Canonical reference dataset matching futuristic visual specification
 const DEMO_DIAGNOSTICS = {
@@ -76,8 +84,15 @@ let ws, mediaStream, myvad;
 let diagnosticsBound = false;
 let wellnessControlsBound = false;
 let cameraEnabled = true;
+let sessionEnded = false;
 let lastFaceSnapshotAt = 0;
 let lastFaceDetectionState = null;
+let latestMeshPoints = null;
+let faceTrackInFlight = false;
+let faceTrackFailSafeTimer = null;
+let faceTrackTimer = null;
+let videoFrameTimestamps = [];
+let trackerFrameTimestamps = [];
 let audioCtx;
 let state = 'loading';
 let ignoreIncomingAudio = false;
@@ -100,21 +115,26 @@ const STATE_COLORS = {
 // ── Toasts & Diagnostics Panel ──
 function showToast(message, type = 'warning', durationMs = 6000) {
   if (!toastContainer) return null;
-  // De-duplicate: If a toast with this exact message already exists, update and refresh its timer
-  const existing = Array.from(toastContainer.querySelectorAll('.toast-banner')).find(
-    el => el.querySelector('span')?.textContent === message
-  );
+  // Prevent toast stacking: keep at most one active toast (replacing transient ones cleanly)
+  const existing = toastContainer.querySelector('.toast-banner');
   if (existing) {
-    existing.className = `toast-banner ${type}`;
-    if (existing._dismissTimer) clearTimeout(existing._dismissTimer);
-    if (durationMs > 0) {
-      existing._dismissTimer = setTimeout(() => { if (existing.parentNode) existing.remove(); }, durationMs);
+    if (existing.querySelector('span')?.textContent === message) {
+      existing.className = `toast-banner ${type}`;
+      if (existing._dismissTimer) clearTimeout(existing._dismissTimer);
+      if (durationMs > 0) {
+        existing._dismissTimer = setTimeout(() => { if (existing.parentNode) existing.remove(); }, durationMs);
+      }
+      return existing;
     }
-    return existing;
+    if (existing.classList.contains('error') && type !== 'error' && durationMs > 0) {
+      return existing;
+    }
+    if (existing._dismissTimer) clearTimeout(existing._dismissTimer);
+    existing.remove();
   }
   const toast = document.createElement('div');
   toast.className = `toast-banner ${type}`;
-  toast.innerHTML = `<span>${message}</span><button class="toast-close">✕</button>`;
+  toast.innerHTML = `<span>${message}</span><button class="toast-close" type="button" aria-label="Dismiss notice">✕</button>`;
   const closeBtn = toast.querySelector('.toast-close');
   if (closeBtn) closeBtn.onclick = () => {
     if (toast._dismissTimer) clearTimeout(toast._dismissTimer);
@@ -137,17 +157,8 @@ function setFaceRailStatus(kind, label) {
 
 let landmarksVisible = true;
 
-function initLandmarkCanvas() {
-  if (!landmarkCanvas || !landmarkCtx) return;
-  const dpr = window.devicePixelRatio || 1;
-  const rect = landmarkCanvas.getBoundingClientRect();
-  const w = rect.width || 640;
-  const h = rect.height || 480;
-  landmarkCanvas.width = w * dpr;
-  landmarkCanvas.height = h * dpr;
-  landmarkCtx.setTransform(1, 0, 0, 1, 0, 0);
-  landmarkCtx.scale(dpr, dpr);
-}
+let cachedLandmarkW = 640;
+let cachedLandmarkH = 360;
 
 // ── Pure Landmark Coordinate Transform (Step 3 Parity with Python overlay.py) ──
 function mapLandmarkToCanvas(normX, normY, srcW, srcH, dstW, dstH, objectFit = 'cover', mirrored = false, crop = null) {
@@ -184,9 +195,6 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
-let cachedLandmarkW = 640;
-let cachedLandmarkH = 360;
-
 function clearLandmarkOverlay() {
   if (!landmarkCanvas || !landmarkCtx) return;
   landmarkCtx.clearRect(0, 0, cachedLandmarkW, cachedLandmarkH);
@@ -195,135 +203,197 @@ function clearLandmarkOverlay() {
 function initLandmarkCanvas() {
   if (!landmarkCanvas || !landmarkCtx) return;
   const dpr = window.devicePixelRatio || 1;
-  cachedLandmarkW = landmarkCanvas.clientWidth || 640;
-  cachedLandmarkH = landmarkCanvas.clientHeight || 360;
-  landmarkCanvas.width = cachedLandmarkW * dpr;
-  landmarkCanvas.height = cachedLandmarkH * dpr;
-  landmarkCtx.setTransform(1, 0, 0, 1, 0, 0);
-  landmarkCtx.scale(dpr, dpr);
+  const rect = landmarkCanvas.getBoundingClientRect();
+  cachedLandmarkW = (rect.width > 0 ? rect.width : landmarkCanvas.clientWidth) || 640;
+  cachedLandmarkH = (rect.height > 0 ? rect.height : landmarkCanvas.clientHeight) || 360;
+  landmarkCanvas.width = Math.round(cachedLandmarkW * dpr);
+  landmarkCanvas.height = Math.round(cachedLandmarkH * dpr);
+  landmarkCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 
-const faceMiniCanvas = $('faceMiniCanvas');
-const faceMiniCtx = faceMiniCanvas ? faceMiniCanvas.getContext('2d') : null;
-const faceEmptyState = $('faceEmptyState');
+let meshTopology = (typeof window !== 'undefined' && window.FACE_MESH_TOPOLOGY) ? window.FACE_MESH_TOPOLOGY : null;
 
-function drawMiniFaceMesh(meshPoints) {
-  if (!faceMiniCanvas || !faceMiniCtx) return;
-  if (!meshPoints || !meshPoints.length) {
-    if (faceEmptyState) faceEmptyState.hidden = false;
-    faceMiniCanvas.hidden = true;
-    return;
+async function ensureMeshTopology() {
+  if (meshTopology && meshTopology.tesselation && meshTopology.tesselation.length) return meshTopology;
+  if (typeof window !== 'undefined' && window.FACE_MESH_TOPOLOGY && window.FACE_MESH_TOPOLOGY.tesselation) {
+    meshTopology = window.FACE_MESH_TOPOLOGY;
+    return meshTopology;
   }
-  if (faceEmptyState) faceEmptyState.hidden = true;
-  faceMiniCanvas.hidden = false;
+  try {
+    const resp = await fetch('/api/wellness/mesh_topology');
+    if (resp.ok) {
+      meshTopology = await resp.json();
+    }
+  } catch (_) { }
+  return meshTopology;
+}
 
-  const w = faceMiniCanvas.width;
-  const h = faceMiniCanvas.height;
-  faceMiniCtx.clearRect(0, 0, w, h);
-
-  const pts = meshPoints.map(([nx, ny]) => [nx * w, ny * h]);
-
-  // Connect contour lines
-  faceMiniCtx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
-  faceMiniCtx.lineWidth = 1.0;
-  faceMiniCtx.beginPath();
-  for (let i = 0; i < pts.length; i++) {
-    for (let j = i + 1; j < pts.length; j++) {
-      const dx = pts[i][0] - pts[j][0];
-      const dy = pts[i][1] - pts[j][1];
-      if (Math.hypot(dx, dy) < w * 0.16) {
-        faceMiniCtx.moveTo(pts[i][0], pts[i][1]);
-        faceMiniCtx.lineTo(pts[j][0], pts[j][1]);
-      }
+function drawEdgeSet(ctx, pts, edges) {
+  if (!edges || !edges.length) return;
+  ctx.beginPath();
+  for (let i = 0; i < edges.length; i++) {
+    const pair = edges[i];
+    const a = pts[pair[0]];
+    const b = pts[pair[1]];
+    if (a && b) {
+      ctx.moveTo(a[0], a[1]);
+      ctx.lineTo(b[0], b[1]);
     }
   }
-  faceMiniCtx.stroke();
-
-  // Draw node vertices
-  faceMiniCtx.fillStyle = 'rgba(240, 246, 255, 0.9)';
-  for (let i = 0; i < pts.length; i++) {
-    faceMiniCtx.beginPath();
-    faceMiniCtx.arc(pts[i][0], pts[i][1], 1.2, 0, 2 * Math.PI);
-    faceMiniCtx.fill();
-  }
+  ctx.stroke();
 }
 
 let lastMeshDrawTimestamp = 0;
-const MESH_THROTTLE_INTERVAL = 66; // 15 fps budget
+const MESH_THROTTLE_INTERVAL = 33; // Smooth ~30 fps overlay draw budget
 
-function drawLandmarkOverlay(meshPoints) {
+function drawLandmarkOverlay(meshPoints, force = false) {
   if (!landmarkCanvas || !landmarkCtx || !isDocumentVisible) return;
   if (!landmarksVisible || (!cameraEnabled && !demoModeActive)) {
     clearLandmarkOverlay();
     return;
   }
   if (!meshPoints || !meshPoints.length) {
+    latestMeshPoints = null;
     clearLandmarkOverlay();
     return;
   }
 
+  latestMeshPoints = meshPoints;
   const now = Date.now();
-  if (now - lastMeshDrawTimestamp < MESH_THROTTLE_INTERVAL) {
+  if (!force && now - lastMeshDrawTimestamp < MESH_THROTTLE_INTERVAL) {
     return;
   }
   lastMeshDrawTimestamp = now;
 
-  // Fade out / clear if face data is > 1.5s stale
+  // Clear immediately if face snapshot became stale
   if (!demoModeActive && lastFaceSnapshotAt > 0 && (now - lastFaceSnapshotAt > 1500)) {
+    latestMeshPoints = null;
     clearLandmarkOverlay();
     return;
+  }
+
+  const rect = landmarkCanvas.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  if (
+    rect.width > 0 &&
+    rect.height > 0 &&
+    (Math.abs(rect.width - cachedLandmarkW) > 0.5 ||
+      Math.abs(rect.height - cachedLandmarkH) > 0.5 ||
+      landmarkCanvas.width !== Math.round(rect.width * dpr))
+  ) {
+    initLandmarkCanvas();
   }
 
   const dstW = cachedLandmarkW;
   const dstH = cachedLandmarkH;
   landmarkCtx.clearRect(0, 0, dstW, dstH);
 
-  // Source camera aspect ratio (default 16:9 1280x720)
+  if (!demoModeActive && (!video || video.videoWidth <= 0 || video.videoHeight <= 0)) {
+    return;
+  }
   const srcW = (video && video.videoWidth > 0) ? video.videoWidth : 1280;
   const srcH = (video && video.videoHeight > 0) ? video.videoHeight : 720;
 
-  // Map landmarks to canvas with cover and horizontal mirror parity
-  const pts = meshPoints.map(([nx, ny]) => {
-    return mapLandmarkToCanvas(nx, ny, srcW, srcH, dstW, dstH, 'cover', true);
-  });
+  // Apply the exact same crop, scale ('cover'), and horizontal mirror transform as CSS #video
+  const pts = meshPoints.map(([nx, ny]) =>
+    mapLandmarkToCanvas(nx, ny, srcW, srcH, dstW, dstH, 'cover', VIDEO_MIRRORED)
+  );
 
-  // Connect adjacent points with subtle glowing triangulation lines (1px)
-  landmarkCtx.strokeStyle = 'rgba(56, 189, 248, 0.38)';
-  landmarkCtx.lineWidth = 1.0;
-  landmarkCtx.beginPath();
-  for (let i = 0; i < pts.length; i++) {
-    for (let j = i + 1; j < pts.length; j++) {
-      const dx = pts[i][0] - pts[j][0];
-      const dy = pts[i][1] - pts[j][1];
-      const dist = Math.hypot(dx, dy);
-      if (dist < dstW * 0.10) {
-        landmarkCtx.moveTo(pts[i][0], pts[i][1]);
-        landmarkCtx.lineTo(pts[j][0], pts[j][1]);
+  const topo = meshTopology || (typeof window !== 'undefined' ? window.FACE_MESH_TOPOLOGY : null);
+  landmarkCtx.lineCap = 'round';
+  landmarkCtx.lineJoin = 'round';
+
+  if (pts.length >= 468 && topo && topo.tesselation && topo.tesselation.length) {
+    // 1. Thin translucent mint tessellation triangle lines
+    landmarkCtx.strokeStyle = 'rgba(52, 211, 153, 0.34)';
+    landmarkCtx.lineWidth = 0.8;
+    drawEdgeSet(landmarkCtx, pts, topo.tesselation);
+
+    // 2. Subtle contours around eyes, eyebrows, lips, and jaw/face oval
+    landmarkCtx.strokeStyle = 'rgba(110, 231, 183, 0.62)';
+    landmarkCtx.lineWidth = 1.05;
+    drawEdgeSet(landmarkCtx, pts, topo.face_oval);
+    drawEdgeSet(landmarkCtx, pts, topo.left_eye);
+    drawEdgeSet(landmarkCtx, pts, topo.right_eye);
+    drawEdgeSet(landmarkCtx, pts, topo.lips);
+    drawEdgeSet(landmarkCtx, pts, topo.left_eyebrow);
+    drawEdgeSet(landmarkCtx, pts, topo.right_eyebrow);
+
+    // 3. Delicate mint vertex nodes on facial contours & nose bridge
+    landmarkCtx.fillStyle = 'rgba(167, 243, 208, 0.84)';
+    const contourGroups = [topo.face_oval, topo.left_eye, topo.right_eye, topo.lips, topo.left_eyebrow, topo.right_eyebrow];
+    const drawn = new Set();
+    for (const grp of contourGroups) {
+      if (!grp) continue;
+      for (let i = 0; i < grp.length; i++) {
+        const idx = grp[i][0];
+        if (drawn.has(idx) || !pts[idx]) continue;
+        drawn.add(idx);
+        landmarkCtx.beginPath();
+        landmarkCtx.arc(pts[idx][0], pts[idx][1], 1.15, 0, 2 * Math.PI);
+        landmarkCtx.fill();
       }
     }
-  }
-  landmarkCtx.stroke();
-
-  // Draw delicate glowing landmark node vertices
-  landmarkCtx.fillStyle = 'rgba(240, 246, 255, 0.95)';
-  landmarkCtx.shadowColor = 'rgba(56, 189, 248, 0.85)';
-  landmarkCtx.shadowBlur = 4;
-
-  for (let i = 0; i < pts.length; i++) {
-    const [px, py] = pts[i];
+    for (const noseIdx of [1, 4, 5, 6, 168, 195, 197]) {
+      if (!drawn.has(noseIdx) && pts[noseIdx]) {
+        landmarkCtx.beginPath();
+        landmarkCtx.arc(pts[noseIdx][0], pts[noseIdx][1], 1.2, 0, 2 * Math.PI);
+        landmarkCtx.fill();
+      }
+    }
+  } else {
+    // Fallback mesh for demo / compact test landmark arrays (< 468 vertices)
+    landmarkCtx.strokeStyle = 'rgba(52, 211, 153, 0.32)';
+    landmarkCtx.lineWidth = 0.9;
     landmarkCtx.beginPath();
-    landmarkCtx.arc(px, py, 1.4, 0, 2 * Math.PI);
-    landmarkCtx.fill();
-  }
-  landmarkCtx.shadowBlur = 0;
+    for (let i = 0; i < pts.length; i++) {
+      for (let j = i + 1; j < pts.length; j++) {
+        const dist = Math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]);
+        if (dist < dstW * 0.11) {
+          landmarkCtx.moveTo(pts[i][0], pts[i][1]);
+          landmarkCtx.lineTo(pts[j][0], pts[j][1]);
+        }
+      }
+    }
+    landmarkCtx.stroke();
 
-  // Mirror onto mini wireframe canvas
-  drawMiniFaceMesh(meshPoints);
+    landmarkCtx.fillStyle = 'rgba(167, 243, 208, 0.85)';
+    for (let i = 0; i < pts.length; i++) {
+      landmarkCtx.beginPath();
+      landmarkCtx.arc(pts[i][0], pts[i][1], 1.35, 0, 2 * Math.PI);
+      landmarkCtx.fill();
+    }
+  }
+}
+
+function setCameraDetectBanner(kind, text) {
+  if (faceOverlayDot) {
+    faceOverlayDot.className = `cam-detect-dot ${kind}`;
+  }
+  if (faceOverlayStatus) {
+    faceOverlayStatus.textContent = text;
+  }
+}
+
+function updateCameraFpsUI() {
+  if (!cameraFpsValue) return;
+  if (cameraState !== 'live' || !cameraEnabled) {
+    cameraFpsValue.textContent = '— FPS';
+    return;
+  }
+  const now = performance.now();
+  videoFrameTimestamps = videoFrameTimestamps.filter(ts => now - ts <= 1000);
+  trackerFrameTimestamps = trackerFrameTimestamps.filter(ts => now - ts <= 1000);
+  const vFps = videoFrameTimestamps.length;
+  const tFps = trackerFrameTimestamps.length;
+  const displayFps = vFps > 0 ? vFps : tFps;
+  cameraFpsValue.textContent = displayFps > 0 ? `${displayFps} FPS` : '— FPS';
 }
 
 function clearFaceMetrics() {
   lastFaceSnapshotAt = 0;
   lastFaceDetectionState = null;
+  latestMeshPoints = null;
   for (const key of ['AU04', 'AU07', 'AU15', 'AU20']) {
     const value = document.getElementById(`face${key}Value`);
     const bar = document.getElementById(`face${key}Bar`);
@@ -335,19 +405,30 @@ function clearFaceMetrics() {
   const liveBadge = document.getElementById('faceLiveTag') || document.getElementById('diagFaceLiveStatus');
   if (liveBadge) {
     liveBadge.className = 'diag-badge idle';
-    liveBadge.innerHTML = '<span class="badge-dot"></span> IDLE';
+    liveBadge.innerHTML = `<span class="badge-dot"></span> ${cameraEnabled && cameraState === 'live' ? 'No face' : 'Idle'}`;
   }
   clearLandmarkOverlay();
-  if (faceEmptyState) faceEmptyState.hidden = false;
-  if (faceMiniCanvas) faceMiniCanvas.hidden = true;
+  setCameraDetectBanner(
+    cameraState === 'live' ? 'warn' : 'idle',
+    cameraState === 'live' ? 'No face detected.' : (sessionEnded ? 'Session ended' : 'Camera paused')
+  );
 }
 
 let lastFaceUpdateTimestamp = 0;
-const METRICS_THROTTLE_INTERVAL = 250; // 4 Hz update budget
+const METRICS_THROTTLE_INTERVAL = 250; // 4 Hz DOM bars/numbers budget
 
 function updateFaceMetrics(face, simulated = false) {
+  faceTrackInFlight = false;
+  if (faceTrackFailSafeTimer) {
+    clearTimeout(faceTrackFailSafeTimer);
+    faceTrackFailSafeTimer = null;
+  }
+
   const stampedFace = Object.assign({ _receivedAt: Date.now() }, face || { face_detected: false });
   window.currentFaceSnapshot = stampedFace;
+  if (!simulated && cameraEnabled && cameraState === 'live') {
+    trackerFrameTimestamps.push(performance.now());
+  }
 
   if (!simulated && typeof studySessionState !== 'undefined' && studySessionState.stage === 'quality') {
     const modal = document.getElementById('studyModal');
@@ -376,24 +457,37 @@ function updateFaceMetrics(face, simulated = false) {
     clearFaceMetrics();
     lastFaceSnapshotAt = Date.now();
     lastFaceDetectionState = 'no-face';
-    setFaceRailStatus('no-face', cameraEnabled ? 'Face not detected · adjust position' : 'Camera paused');
+    setFaceRailStatus('no-face', cameraEnabled ? 'No face detected.' : 'Camera paused');
+    setCameraDetectBanner(cameraEnabled ? 'warn' : 'idle', cameraEnabled ? 'No face detected.' : 'Camera paused');
     const liveBadge = document.getElementById('faceLiveTag') || document.getElementById('diagFaceLiveStatus');
     if (liveBadge) {
       liveBadge.className = 'diag-badge idle';
-      liveBadge.innerHTML = '<span class="badge-dot"></span> IDLE';
+      liveBadge.innerHTML = '<span class="badge-dot"></span> Idle';
     }
+    updateCameraFpsUI();
     return;
   }
 
   const now = Date.now();
   const isSim = Boolean(simulated || demoModeActive);
-  if (!simulated && !isSim && now - lastFaceUpdateTimestamp < METRICS_THROTTLE_INTERVAL) {
+  const prevState = lastFaceDetectionState;
+  lastFaceSnapshotAt = now;
+  lastFaceDetectionState = 'face';
+
+  // Always update the live landmark mesh canvas at smooth frame rate (decoupled from 4Hz DOM throttle)
+  if (face.mesh_points && Array.isArray(face.mesh_points)) {
+    drawLandmarkOverlay(face.mesh_points);
+  } else if (isSim) {
+    drawLandmarkOverlay(DEMO_DIAGNOSTICS.face.mesh_points);
+  } else {
+    clearLandmarkOverlay();
+  }
+  updateCameraFpsUI();
+
+  if (!simulated && !isSim && prevState === 'face' && (now - lastFaceUpdateTimestamp < METRICS_THROTTLE_INTERVAL)) {
     return;
   }
   lastFaceUpdateTimestamp = now;
-
-  lastFaceSnapshotAt = now;
-  lastFaceDetectionState = 'face';
 
   if (face.baseline) {
     updateBaselineUI(face.baseline);
@@ -417,7 +511,9 @@ function updateFaceMetrics(face, simulated = false) {
     const fmtDeg = (val) => {
       const n = Number(val);
       if (!Number.isFinite(n)) return '—°';
-      return (n >= 0 ? `+${n.toFixed(1)}°` : `${n.toFixed(1)}°`);
+      const r = Math.round(n);
+      if (r === 0) return '0°';
+      return r > 0 ? `+${r}°` : `${r}°`;
     };
     pose.textContent = `Yaw ${fmtDeg(face.head_yaw)}  Pitch ${fmtDeg(face.head_pitch)}  Roll ${fmtDeg(face.head_roll)}`;
   }
@@ -425,20 +521,12 @@ function updateFaceMetrics(face, simulated = false) {
   const liveBadge = document.getElementById('faceLiveTag') || document.getElementById('diagFaceLiveStatus');
   if (liveBadge) {
     liveBadge.className = 'diag-badge live';
-    liveBadge.innerHTML = '<span class="badge-dot"></span> LIVE';
+    liveBadge.innerHTML = '<span class="badge-dot"></span> Tracking';
   }
 
   document.querySelectorAll('.demo-tag').forEach(tag => tag.hidden = !isSim);
-
-  if (face.mesh_points && Array.isArray(face.mesh_points)) {
-    drawLandmarkOverlay(face.mesh_points);
-  } else if (isSim) {
-    drawLandmarkOverlay(DEMO_DIAGNOSTICS.face.mesh_points);
-  } else {
-    clearLandmarkOverlay();
-  }
-
-  setFaceRailStatus(isSim ? 'demo' : 'active', isSim ? 'Simulated sample · demo mode' : 'Local face features · updated now');
+  setFaceRailStatus(isSim ? 'demo' : 'active', isSim ? 'Simulated sample · demo mode' : 'Live tracking');
+  setCameraDetectBanner('live', isSim ? 'Face detected (simulated)' : 'Face detected');
 }
 
 let lastVoiceSnapshotAt = 0;
@@ -597,14 +685,17 @@ function updateVocalMetrics(vocal, simulated = false) {
 
   if (voiceAct !== null || pitchScore > 0 || isSim) {
     lastVoiceSnapshotAt = Date.now();
+  } else {
+    lastVoiceSnapshotAt = 0;
   }
 
   // Live badge
   const liveBadge = document.getElementById('voiceLiveTag');
   if (liveBadge) {
-    const isLive = Boolean(isSim || (lastVoiceSnapshotAt > 0 && Date.now() - lastVoiceSnapshotAt < 2000));
-    liveBadge.className = isLive ? 'diag-badge live' : 'diag-badge idle';
-    liveBadge.innerHTML = `<span class="badge-dot"></span> ${isLive ? 'LIVE' : 'IDLE'}`;
+    const isMuted = checkAudioTrackMuteState();
+    const isLive = Boolean(isSim || (!isMuted && lastVoiceSnapshotAt > 0 && Date.now() - lastVoiceSnapshotAt < 2500));
+    liveBadge.className = isMuted ? 'diag-badge warn' : (isLive ? 'diag-badge periwinkle' : 'diag-badge idle');
+    liveBadge.innerHTML = `<span class="badge-dot"></span> ${isMuted ? 'Muted' : (isLive ? 'On' : 'Idle')}`;
   }
 
   // Mic & VAD status pills
@@ -612,7 +703,7 @@ function updateVocalMetrics(vocal, simulated = false) {
   const vadPill = $('vadPill');
   if (micPill) {
     const isLive = Boolean(mediaStream && mediaStream.getAudioTracks().some(t => t.readyState === 'live' && t.enabled && !t.muted));
-    micPill.innerHTML = `<span class="pill-dot"></span> ${isLive ? 'Mic (on)' : 'Mic (muted)'}`;
+    micPill.innerHTML = `<span class="pill-dot"></span> ${isLive ? 'Mic (on)' : (sessionEnded ? 'Mic (off)' : 'Mic (muted)')}`;
     micPill.className = isLive ? 'indicator-pill on' : 'indicator-pill off';
   }
   if (vadPill) {
@@ -635,84 +726,125 @@ function updateFaceRailStatus() {
 
   if (demoModeActive) {
     setFaceRailStatus('demo', 'Simulated sample · demo mode');
+    setCameraDetectBanner('live', 'Face detected (simulated)');
+  } else if (sessionEnded && !videoReady) {
+    if (lastFaceSnapshotAt) clearFaceMetrics();
+    setFaceRailStatus('paused', 'Session ended');
+    setCameraDetectBanner('idle', 'Session ended');
   } else if (!cameraEnabled || !videoReady) {
     if (lastFaceSnapshotAt) clearFaceMetrics();
     setFaceRailStatus('paused', 'Camera paused');
+    setCameraDetectBanner('idle', 'Camera paused');
   } else if (!wsOpen()) {
-    setFaceRailStatus('waiting', 'Waiting for local service');
+    setFaceRailStatus('no-face', 'Waiting for local service');
   } else if (!lastFaceSnapshotAt) {
-    setFaceRailStatus('waiting', 'Waiting for camera frames');
+    setFaceRailStatus('waiting', 'No face detected.');
+    setCameraDetectBanner('warn', 'No face detected.');
   } else {
     const now = Date.now();
     if (now - lastFaceSnapshotAt > 1500) {
       clearFaceMetrics();
-      if (lastFaceDetectionState === 'no-face') {
-        setFaceRailStatus('no-face', 'Face not detected · adjust position');
-      } else {
-        setFaceRailStatus('idle', 'Idle');
-      }
+      setFaceRailStatus('no-face', 'No face detected.');
+      setCameraDetectBanner('warn', 'No face detected.');
     } else if (lastFaceDetectionState === 'no-face') {
-      setFaceRailStatus('no-face', 'Face not detected · adjust position');
+      setFaceRailStatus('no-face', 'No face detected.');
+      setCameraDetectBanner('warn', 'No face detected.');
     } else {
-      setFaceRailStatus('active', 'Local face features · live');
+      setFaceRailStatus('active', 'Live tracking');
+      setCameraDetectBanner('live', 'Face detected');
     }
   }
 }
 
-// Stale face data watchdog: clears AU values, bars, and pose if no face detected or data > 1.5s old
+// Stale face & voice data watchdog: clears stale overlay/measurements promptly
 setInterval(() => {
   if (demoModeActive) return;
   const now = Date.now();
   if (lastFaceSnapshotAt > 0 && (now - lastFaceSnapshotAt > 1500)) {
     clearFaceMetrics();
-    setFaceRailStatus('idle', 'Idle');
+    setFaceRailStatus('idle', cameraEnabled ? 'No face detected.' : 'Idle');
   }
+  if (lastVoiceSnapshotAt > 0 && (now - lastVoiceSnapshotAt > 1500) && !speechActive) {
+    clearVocalMetrics();
+  }
+  updateCameraFpsUI();
 }, 250);
+
+let lastModelReady = null;
 
 function updateDiagnostics() {
   updateFaceRailStatus();
-  if (!diagMic) return;
-  // Mic
+  updateCameraFpsUI();
+  const micTextEl = $('micToggleText');
+
   if (!mediaStream || !mediaStream.getAudioTracks().length) {
-    diagMic.className = 'diag-val error'; diagMic.textContent = '⚫ No device';
-    if (micPill) { micPill.textContent = '• Mic (off)'; micPill.className = 'pipeline-pill muted'; }
-    if (micBtn) micBtn.classList.add('muted');
+    if (diagMic) { diagMic.className = 'diag-val error'; diagMic.textContent = '⚫ No device'; }
+    if (micBtn) {
+      micBtn.className = 'ctrl-btn mic-toggle muted';
+      micBtn.setAttribute('aria-pressed', 'false');
+      if (micTextEl) micTextEl.textContent = 'Mic off';
+    }
   } else {
     const track = mediaStream.getAudioTracks()[0];
     const label = track.label ? ` (${track.label.split(' ')[0]})` : '';
     if (track.readyState === 'ended') {
-      diagMic.className = 'diag-val error'; diagMic.textContent = `🔴 Disconnected${label}`;
-      if (micPill) { micPill.textContent = '• Mic (ended)'; micPill.className = 'pipeline-pill muted'; }
-      if (micBtn) micBtn.classList.add('muted');
+      if (diagMic) { diagMic.className = 'diag-val error'; diagMic.textContent = `🔴 Disconnected${label}`; }
+      if (micBtn) {
+        micBtn.className = 'ctrl-btn mic-toggle muted';
+        micBtn.setAttribute('aria-pressed', 'false');
+        if (micTextEl) micTextEl.textContent = 'Mic off';
+      }
     } else if (track.muted || !track.enabled) {
-      diagMic.className = 'diag-val warning'; diagMic.textContent = `🔴 Muted${label}`;
-      if (micPill) { micPill.textContent = '• Mic (muted)'; micPill.className = 'pipeline-pill muted'; }
-      if (micBtn) micBtn.classList.add('muted');
+      if (diagMic) { diagMic.className = 'diag-val warning'; diagMic.textContent = `🔴 Muted${label}`; }
+      if (micBtn) {
+        micBtn.className = 'ctrl-btn mic-toggle muted';
+        micBtn.setAttribute('aria-pressed', 'false');
+        if (micTextEl) micTextEl.textContent = 'Mic muted';
+      }
     } else {
-      diagMic.className = 'diag-val ok'; diagMic.textContent = `🟢 Live${label}`;
-      if (micPill) { micPill.textContent = '• Mic (on)'; micPill.className = 'pipeline-pill live'; }
-      if (micBtn) micBtn.classList.remove('muted');
+      if (diagMic) { diagMic.className = 'diag-val ok'; diagMic.textContent = `🟢 Live${label}`; }
+      if (micBtn) {
+        micBtn.className = 'ctrl-btn mic-toggle active';
+        micBtn.setAttribute('aria-pressed', 'true');
+        if (micTextEl) micTextEl.textContent = 'Mic on';
+      }
     }
   }
-  // VAD
-  if (myvad) {
-    diagVad.className = 'diag-val ok'; diagVad.textContent = '🟢 Active';
-  } else {
-    diagVad.className = 'diag-val warning'; diagVad.textContent = '🔴 Not ready';
+
+  const micPill = $('micPill');
+  if (micPill) {
+    const isLive = Boolean(mediaStream && mediaStream.getAudioTracks().some(t => t.readyState === 'live' && t.enabled && !t.muted));
+    micPill.innerHTML = `<span class="pill-dot"></span> ${isLive ? 'Mic (on)' : (sessionEnded ? 'Mic (off)' : 'Mic (muted)')}`;
+    micPill.className = isLive ? 'indicator-pill on' : 'indicator-pill off';
   }
-  // WebSocket
-  if (wsOpen()) {
-    diagWs.className = 'diag-val ok'; diagWs.textContent = '🟢 Connected';
-  } else {
-    diagWs.className = 'diag-val error'; diagWs.textContent = '🔴 Disconnected';
+
+  if (diagVad) {
+    if (myvad) {
+      diagVad.className = 'diag-val ok'; diagVad.textContent = '🟢 Active';
+    } else {
+      diagVad.className = 'diag-val warning'; diagVad.textContent = '🔴 Not ready';
+    }
   }
-  // Server / LLM
-  if (state === 'processing') {
-    diagLlm.className = 'diag-val warning'; diagLlm.textContent = '🟡 Thinking...';
-  } else if (state === 'speaking') {
-    diagLlm.className = 'diag-val ok'; diagLlm.textContent = '🟢 Responding';
-  } else {
-    diagLlm.className = 'diag-val ok'; diagLlm.textContent = '🟢 Idle';
+  if (diagWs) {
+    if (wsOpen()) {
+      diagWs.className = 'diag-val ok'; diagWs.textContent = '🟢 Connected';
+    } else {
+      lastModelReady = null;
+      diagWs.className = 'diag-val error'; diagWs.textContent = '🔴 Disconnected';
+    }
+  }
+  if (diagLlm) {
+    if (state === 'processing') {
+      diagLlm.className = 'diag-val warning'; diagLlm.textContent = '🟡 Thinking...';
+    } else if (state === 'speaking') {
+      diagLlm.className = 'diag-val ok'; diagLlm.textContent = '🟢 Responding';
+    } else if (lastModelReady === null) {
+      diagLlm.className = 'diag-val warning'; diagLlm.textContent = '⚪ Checking...';
+    } else if (lastModelReady === false) {
+      diagLlm.className = 'diag-val error'; diagLlm.textContent = '🔴 Offline';
+    } else {
+      diagLlm.className = 'diag-val ok'; diagLlm.textContent = '🟢 Idle';
+    }
   }
 }
 
@@ -919,38 +1051,56 @@ function initWaveformCanvas() {
 function drawWaveform() {
   if (!waveformCanvas || !waveformCtx) return;
   const { width: w, height: h } = waveformCanvas.getBoundingClientRect();
+  if (w <= 0 || h <= 0) {
+    waveformRAF = requestAnimationFrame(drawWaveform);
+    return;
+  }
   waveformCtx.clearRect(0, 0, w, h);
 
-  const barWidth = (w - (BAR_COUNT - 1) * BAR_GAP) / BAR_COUNT;
-  waveformCtx.fillStyle = (STATE_COLORS[state] || STATE_COLORS.loading)[0];
+  const midY = h / 2;
+  // Subtle horizontal reference baseline in soft periwinkle
+  waveformCtx.strokeStyle = 'rgba(124, 140, 248, 0.32)';
+  waveformCtx.lineWidth = 1;
+  waveformCtx.beginPath();
+  waveformCtx.moveTo(0, midY);
+  waveformCtx.lineTo(w, midY);
+  waveformCtx.stroke();
+
+  const barCount = Math.max(28, Math.floor(w / 7));
+  const gap = 3;
+  const barWidth = Math.max(2, (w - (barCount - 1) * gap) / barCount);
 
   let dataArray = null;
-  if (analyser && state !== 'muted') {
+  if (analyser && state !== 'muted' && !sessionEnded) {
     dataArray = new Uint8Array(analyser.frequencyBinCount);
     analyser.getByteFrequencyData(dataArray);
   }
+  if (demoModeActive) {
+    ambientPhase += 0.045;
+  }
 
-  for (let i = 0; i < BAR_COUNT; i++) {
-    let amplitude = 0.01;
+  for (let i = 0; i < barCount; i++) {
+    const taper = Math.sin((i / Math.max(1, barCount - 1)) * Math.PI);
+    let amplitude = 0.0;
     if (demoModeActive) {
-      ambientPhase += 0.001;
-      const s = Math.sin(ambientPhase * 3 + i * 0.35) * 0.5 + 0.5;
-      amplitude = 0.12 + s * 0.65;
+      const s = Math.sin(ambientPhase * 1.1 + i * 0.38) * 0.5 + 0.5;
+      const harmonic = Math.cos(ambientPhase * 1.7 - i * 0.21) * 0.5 + 0.5;
+      amplitude = (0.14 + 0.68 * (0.6 * s + 0.4 * harmonic)) * (0.35 + 0.65 * taper);
     } else if (dataArray && state !== 'muted') {
-      const binIndex = Math.floor((i / BAR_COUNT) * dataArray.length * 0.6);
+      const binIndex = Math.floor((i / barCount) * dataArray.length * 0.55);
       const raw = dataArray[binIndex] / 255.0;
-      amplitude = raw > 0.02 ? raw : 0.01;
-    } else {
-      amplitude = 0.01;
+      amplitude = raw > 0.03 ? raw * (0.45 + 0.55 * taper) : 0.0;
     }
 
-    const barH = Math.max(2, amplitude * (h - 4));
-    const x = i * (barWidth + BAR_GAP);
-    const y = (h - barH) / 2;
+    if (amplitude <= 0.01) continue;
+    const barH = Math.max(3, amplitude * (h - 8));
+    const x = i * (barWidth + gap);
+    const y = midY - barH / 2;
 
-    waveformCtx.globalAlpha = 0.3 + amplitude * 0.7;
+    waveformCtx.fillStyle = state === 'speaking' ? '#A5B4FC' : '#7C8CF8';
+    waveformCtx.globalAlpha = 0.35 + amplitude * 0.65;
     waveformCtx.beginPath();
-    const r = Math.min(barWidth / 2, barH / 2, 3);
+    const r = Math.min(barWidth / 2, barH / 2, 2.5);
     waveformCtx.roundRect(x, y, barWidth, barH, r);
     waveformCtx.fill();
   }
@@ -1128,6 +1278,7 @@ function connect() {
     if (evt && evt.code === 4001) {
       setStatus('disconnected', 'Session Rejected');
       setState('muted');
+      if (modelStatusBadge) { modelStatusBadge.className = 'diag-badge idle'; modelStatusBadge.innerHTML = '<span class="badge-dot"></span> Inactive'; }
       updateDiagnostics();
       showToast('Connection rejected: Another session is active in another tab. Please close other Parlor tabs and reload.', 'error', 0);
       console.warn('[SINGLE SESSION POLICY] Connection closed (code 4001): another tab is active.');
@@ -1136,11 +1287,20 @@ function connect() {
     if (evt && evt.code === 1011) {
       setStatus('disconnected', 'Server Error');
       setState('muted');
+      if (modelStatusBadge) { modelStatusBadge.className = 'diag-badge warn'; modelStatusBadge.innerHTML = '<span class="badge-dot"></span> Offline'; }
+      if (modelReadyVal) modelReadyVal.textContent = 'Model unavailable';
       updateDiagnostics();
       showToast('Server initialization failed: llama-server or model unavailable. Check server console and .env configuration.', 'error', 0);
       showModelUnavailableMessage('The assistant engine (llama-server) or quantized model weights failed to initialize. Please check server configuration.');
       console.warn('[SERVER INIT ERROR] Connection closed (code 1011): server model load failed.');
       return; // Stop retrying on fatal server configuration failure
+    }
+
+    if (modelStatusBadge) { modelStatusBadge.className = 'diag-badge idle'; modelStatusBadge.innerHTML = '<span class="badge-dot"></span> Offline'; }
+    if (modelReadyVal) modelReadyVal.textContent = 'Server disconnected';
+    if (!demoModeActive) {
+      clearFaceMetrics();
+      clearVocalMetrics();
     }
 
     reconnectAttempts++;
@@ -1174,14 +1334,38 @@ function connect() {
       return;
     }
     if (msg.type === 'system_status') {
-      if (modelReadyVal) modelReadyVal.textContent = msg.model_name || 'Gemma 4 E2B (on-device)';
-      if (schemaValidVal) schemaValidVal.textContent = msg.schema_version || 'Diagnostics schema v1.0';
+      const isModelReady = Boolean(msg.model_ready);
+      lastModelReady = isModelReady;
+      if (modelStatusBadge) {
+        modelStatusBadge.className = isModelReady ? 'diag-badge live' : 'diag-badge warn';
+        modelStatusBadge.innerHTML = `<span class="badge-dot"></span> ${isModelReady ? 'Ready' : 'Offline'}`;
+      }
+      if (diagLlm && state !== 'processing' && state !== 'speaking') {
+        diagLlm.className = isModelReady ? 'diag-val ok' : 'diag-val error';
+        diagLlm.textContent = isModelReady ? '🟢 Idle' : '🔴 Offline';
+      }
+      if (modelReadyVal) {
+        modelReadyVal.textContent = isModelReady
+          ? (msg.model_name || 'Running on this device')
+          : 'Offline / unavailable';
+      }
+      if (schemaValidVal) {
+        schemaValidVal.textContent = msg.schema_version || 'Diagnostics schema v1.0';
+      }
+      const schemaIcon = $('schemaCheckIcon');
+      if (schemaIcon) {
+        const schemaOk = msg.schema_valid !== false;
+        schemaIcon.textContent = schemaOk ? '✓' : '⚪';
+        schemaIcon.className = schemaOk ? 'check-icon' : 'check-icon neutral';
+      }
       if (baselineActiveVal) {
         baselineActiveVal.textContent = msg.baseline_mode || 'calibrating (0/60 s)';
+        const isUsed = Boolean(msg.baseline_active && msg.baseline_used);
+        baselineActiveVal.className = isUsed ? 'verify-val ok' : 'verify-val neutral';
       }
       const baselineIcon = $('baselineCheckIcon');
       if (baselineIcon) {
-        if (msg.baseline_active) {
+        if (msg.baseline_active && msg.baseline_used) {
           baselineIcon.textContent = '✓';
           baselineIcon.className = 'check-icon';
         } else {
@@ -1189,7 +1373,7 @@ function connect() {
           baselineIcon.className = 'check-icon neutral';
         }
       }
-      if (privateStateVal) privateStateVal.textContent = 'All processing on this device';
+      updatePrivacyBadge();
       return;
     }
     if (msg.type === 'wellness_snoozed') {
@@ -1198,11 +1382,11 @@ function connect() {
       return;
     }
     if (msg.type === 'wellness_face_metrics') {
-      if (!demoModeActive) updateFaceMetrics(msg.face || {});
+      if (!demoModeActive && !sessionEnded && cameraState !== 'off') updateFaceMetrics(msg.face || {});
       return;
     }
     if (msg.type === 'wellness_vocal_metrics') {
-      if (!demoModeActive) updateVocalMetrics(msg.vocal || {});
+      if (!demoModeActive && !sessionEnded) updateVocalMetrics(msg.vocal || {});
       return;
     }
     if (msg.type === 'wellness_assessment' && msg.assessment) {
@@ -1211,6 +1395,9 @@ function connect() {
         if (msg.assessment.trigger_decision) {
           studyPendingTriggerLatch = true;
         }
+        updateWellnessOverview(msg.assessment, false);
+      } else if (demoModeActive && msg.assessment.is_simulated) {
+        updateWellnessOverview(msg.assessment, true);
       }
       return;
     }
@@ -1338,36 +1525,43 @@ let currentAssistantEl = null;
 let currentAssistantBodyEl = null;
 
 function updateConversationCount() {
-  if (!msgCountBadge || !messagesDiv) return;
+  if (!messagesDiv) return;
   const count = messagesDiv.querySelectorAll('.msg').length;
-  msgCountBadge.textContent = `${count} ${count === 1 ? 'message' : 'messages'}`;
+  const emptyPrompt = messagesDiv.querySelector('.transcript-empty-prompt');
+  if (emptyPrompt) emptyPrompt.hidden = count > 0;
+  if (msgCountBadge) {
+    msgCountBadge.textContent = `${count} ${count === 1 ? 'message' : 'messages'}`;
+  }
 }
 
 let lastTurnTimings = null;
 let currentSessionMode = 'conversation';
 
+const USER_AVATAR_SVG = '<span class="sender-badge user-badge" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>';
+const PARLOR_AVATAR_SVG = '<span class="sender-badge parlor-badge" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><path d="M12 4.5c-4.14 0-7.5 3.36-7.5 7.5v3a2 2 0 0 0 2 2h1v-5H6.2A5.8 5.8 0 0 1 12 6.5a5.8 5.8 0 0 1 5.8 5.5H16.5v5h1a2 2 0 0 0 2-2v-3c0-4.14-3.36-7.5-7.5-7.5z"/></svg></span>';
+
 function stripProtocolMarkers(text) {
   if (!text) return text;
-  return text.replace(/###TRANSCRIPT:[^\n]*\n?/gi, '')
-             .replace(/###RESPONSE:[^\n]*\n?/gi, '')
-             .replace(/###[A-Z_-]+:[^\n]*\n?/gi, '')
-             .replace(/^###[^\n]*\n?/gm, '');
+  return text.replace(/###\s*TRANSCRIPT\s*:[^\n]*\n?/gi, '')
+    .replace(/###\s*RESPONSE\s*:[^\n]*\n?/gi, '')
+    .replace(/###[A-Z_-]+:[^\n]*\n?/gi, '')
+    .replace(/^#{1,3}[^\n]*\n?/gm, '');
 }
 
 function appendAssistantText(text) {
-  if (currentSessionMode !== 'translate') {
-    text = stripProtocolMarkers(text);
-  }
   if (!text) return;
   if (!currentAssistantEl) {
     currentAssistantEl = document.createElement('div');
     currentAssistantEl.className = 'msg assistant';
-    currentAssistantEl.innerHTML = '<div class="assistant-avatar" aria-hidden="true"></div><div class="msg-content"><span class="body"></span></div>';
+    currentAssistantEl._rawText = '';
+    currentAssistantEl.innerHTML = `<div class="msg-sender">${PARLOR_AVATAR_SVG}<span>Parlor</span></div><div class="msg-content"><span class="body"></span></div>`;
     currentAssistantBodyEl = currentAssistantEl.querySelector('.body');
     messagesDiv.appendChild(currentAssistantEl);
     updateConversationCount();
   }
-  currentAssistantBodyEl.textContent += text;
+  currentAssistantEl._rawText = (currentAssistantEl._rawText || '') + text;
+  const display = stripProtocolMarkers(currentAssistantEl._rawText).replace(/^\n+/, '');
+  currentAssistantBodyEl.textContent = display;
   messagesDiv.scrollTop = messagesDiv.scrollHeight;
 }
 
@@ -1527,7 +1721,8 @@ function fillUserBubble(transcription) {
   const bubble = pendingUserBubble();
   if (!bubble) return;
   const body = bubble.querySelector('.body') || bubble;
-  body.textContent = transcription || '…';
+  const clean = stripProtocolMarkers(transcription || '').trim();
+  body.textContent = clean || '…';
   setBubbleMeta(bubble, '');
   updateConversationCount();
 }
@@ -1565,8 +1760,24 @@ function clearFlushTimer() {
 function setStatus(cls, text) { statusEl.className = `status-pill ${cls}`; statusEl.textContent = text; }
 
 // ── Camera ──
-const VIDEO_CONSTRAINTS = { width: 640, height: 480, facingMode: 'user' };
+const VIDEO_CONSTRAINTS = { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' };
 const AUDIO_CONSTRAINTS = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+const CAMERA_ICON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>';
+const CAMERA_OFF_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M16 16v1a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2m5.66 0H14a2 2 0 0 1 2 2v3.34l1 1L23 7v10"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+let videoFrameHookStarted = false;
+
+function startVideoFrameCounter() {
+  if (!video || videoFrameHookStarted) return;
+  if (typeof video.requestVideoFrameCallback !== 'function') return;
+  videoFrameHookStarted = true;
+  const onFrame = () => {
+    if (cameraState === 'live' && cameraEnabled && !video.paused) {
+      videoFrameTimestamps.push(performance.now());
+    }
+    video.requestVideoFrameCallback(onFrame);
+  };
+  video.requestVideoFrameCallback(onFrame);
+}
 
 let audioTrack = null;
 
@@ -1645,29 +1856,45 @@ function setCameraState(newState, detail = '') {
       liveText.textContent = 'CAMERA ON';
     }
     if (toggleBtn) {
-      toggleBtn.classList.add('active');
-      toggleBtn.innerHTML = '<span class="ctrl-icon">📷</span><span>Camera On</span>';
+      toggleBtn.className = 'ctrl-btn camera-toggle active';
+      toggleBtn.setAttribute('aria-pressed', 'true');
+      toggleBtn.innerHTML = `${CAMERA_ICON_SVG}<span id="cameraToggleText">Camera on</span>`;
     }
+    startVideoFrameCounter();
+    scheduleLiveFaceTrack(40);
   } else {
     // Non-live states require placeholder visible
+    videoFrameTimestamps = [];
+    trackerFrameTimestamps = [];
+    if (faceTrackTimer) {
+      clearTimeout(faceTrackTimer);
+      faceTrackTimer = null;
+    }
+    faceTrackInFlight = false;
     if (placeholder) {
       placeholder.hidden = false;
       placeholder.classList.remove('hidden');
     }
     if (video) {
-      try { video.pause(); } catch (e) {}
+      try { video.pause(); } catch (e) { }
       video.style.opacity = '0.15';
     }
     if (toggleBtn) {
-      toggleBtn.classList.remove('active');
-      toggleBtn.innerHTML = '<span class="ctrl-icon">🚫</span><span>Camera Off</span>';
+      toggleBtn.className = 'ctrl-btn camera-toggle';
+      toggleBtn.setAttribute('aria-pressed', 'false');
+      toggleBtn.innerHTML = `${CAMERA_OFF_SVG}<span id="cameraToggleText">Camera off</span>`;
     }
 
     if (newState === 'off') {
       if (liveBadge) liveBadge.className = 'video-overlay-badge off';
       if (liveText) liveText.textContent = 'CAMERA OFF';
-      if (placeholderTitle) placeholderTitle.textContent = 'Camera Paused';
-      if (placeholderSubtext) placeholderSubtext.innerHTML = 'Webcam monitoring paused by user.<br><button id="btnPlaceholderStart" class="btn-placeholder-action primary">Turn Camera On</button>';
+      if (sessionEnded) {
+        if (placeholderTitle) placeholderTitle.textContent = 'Session Ended';
+        if (placeholderSubtext) placeholderSubtext.innerHTML = 'Camera and microphone devices released.<br><button id="btnPlaceholderStart" class="btn-placeholder-action primary">Start New Session</button>';
+      } else {
+        if (placeholderTitle) placeholderTitle.textContent = 'Camera Paused';
+        if (placeholderSubtext) placeholderSubtext.innerHTML = 'Webcam monitoring paused by user.<br><button id="btnPlaceholderStart" class="btn-placeholder-action primary">Turn Camera On</button>';
+      }
     } else if (newState === 'requesting') {
       if (liveBadge) liveBadge.className = 'video-overlay-badge warning';
       if (liveText) liveText.textContent = 'CONNECTING...';
@@ -1704,7 +1931,7 @@ function setCameraState(newState, detail = '') {
     if (btnStart) btnStart.onclick = () => startCamera();
     const btnPlay = $('btnPlaceholderPlay');
     if (btnPlay) btnPlay.onclick = () => {
-      if (video) video.play().then(() => verifyCameraLiveState()).catch(() => {});
+      if (video) video.play().then(() => verifyCameraLiveState()).catch(() => { });
     };
     const btnRetry = $('btnPlaceholderRetry');
     if (btnRetry) btnRetry.onclick = () => startCamera();
@@ -1747,20 +1974,77 @@ function verifyCameraLiveState() {
   setCameraState('live');
 }
 
-async function startCamera() {
-  setCameraState('requesting');
+async function initVadIfNeeded() {
+  if (myvad || !mediaStream || !mediaStream.getAudioTracks().length) return;
+  if (typeof vad === 'undefined' || !vad.MicVAD) return;
   try {
-    mediaStream = await navigator.mediaDevices.getUserMedia({
-      video: VIDEO_CONSTRAINTS, audio: AUDIO_CONSTRAINTS,
+    myvad = await vad.MicVAD.new({
+      getStream: async () => new MediaStream(mediaStream.getAudioTracks()),
+      positiveSpeechThreshold: 0.5,
+      negativeSpeechThreshold: 0.25,
+      redemptionMs: 300,
+      minSpeechMs: 300,
+      preSpeechPadMs: 500,
+      onSpeechStart: handleSpeechStart,
+      onSpeechEnd: handleSpeechEnd,
+      onVADMisfire: () => {
+        framePrefetched = false;
+        speechActive = false;
+        if (serverHoldingAudio) startFlushTimer();
+        if (state === 'listening') goListening();
+      },
+      onFrameProcessed: (probs, frame) => handleVadFrame(probs, Float32Array.from(frame)),
+      onnxWASMBasePath: "/static/vendor/",
+      baseAssetPath: "/static/vendor/",
     });
+    myvad.start();
+    updateDiagnostics();
+  } catch (e) {
+    console.error('VAD init failed:', e);
+    showToast('Failed to initialize VAD engine', 'error');
+  }
+}
+
+function attachMicVisualizer() {
+  if (!mediaStream || !mediaStream.getAudioTracks().length) return;
+  ensureAudioCtx();
+  if (!audioCtx || !analyser) return;
+  if (audioCtx.state === 'suspended') {
+    audioCtx.resume().catch(() => { });
+  }
+  if (!micSource) {
+    try {
+      micSource = audioCtx.createMediaStreamSource(mediaStream);
+      micSource.connect(analyser);
+    } catch (_) { }
+  }
+}
+
+async function startCamera(requestAudioToo = true) {
+  sessionEnded = false;
+  setCameraState('requesting');
+  const existingAudioTracks = mediaStream ? mediaStream.getAudioTracks().filter(t => t.readyState === 'live') : [];
+  const needAudio = requestAudioToo || existingAudioTracks.length === 0;
+  try {
+    const newStream = await navigator.mediaDevices.getUserMedia({
+      video: VIDEO_CONSTRAINTS,
+      audio: needAudio ? AUDIO_CONSTRAINTS : false,
+    });
+    if (!needAudio && existingAudioTracks.length) {
+      mediaStream = new MediaStream([...newStream.getVideoTracks(), ...existingAudioTracks]);
+    } else {
+      mediaStream = newStream;
+    }
     video.srcObject = mediaStream;
 
     const videoTracks = mediaStream.getVideoTracks();
     if (videoTracks.length) {
       const vTrack = videoTracks[0];
       vTrack.onended = () => {
-        setCameraState('off', 'video track ended');
-        showToast('Camera device disconnected', 'warning');
+        if (!sessionEnded) {
+          setCameraState('off', 'video track ended');
+          showToast('Camera device disconnected', 'warning');
+        }
       };
       vTrack.onmute = () => {
         setCameraState('busy', 'video track muted/busy');
@@ -1778,14 +2062,21 @@ async function startCamera() {
     }
 
     if (video.readyState >= HTMLMediaElement.HAVE_METADATA && video.videoWidth > 0 && !video.paused) {
+      initLandmarkCanvas();
       setCameraState('live');
     } else {
+      video.onloadedmetadata = () => {
+        initLandmarkCanvas();
+      };
       video.onloadeddata = () => {
+        initLandmarkCanvas();
         if (!video.paused && video.videoWidth > 0) setCameraState('live');
       };
-      // Fallback check after 350ms
       setTimeout(() => {
-        if (video && video.videoWidth > 0 && !video.paused) setCameraState('live');
+        if (video && video.videoWidth > 0 && !video.paused) {
+          initLandmarkCanvas();
+          setCameraState('live');
+        }
       }, 350);
     }
   } catch (e) {
@@ -1801,16 +2092,18 @@ async function startCamera() {
       setCameraState('error', e.message);
     }
 
-    try {
-      mediaStream = await navigator.mediaDevices.getUserMedia({ audio: AUDIO_CONSTRAINTS });
-      showToast('Camera unavailable — continuing in audio-only mode', 'warning', 6000);
-    } catch (audioErr) {
-      console.error('Audio-only getUserMedia failed:', audioErr.message);
-      setStatus('disconnected', 'Mic Access Denied');
-      setState('muted');
-      updateDiagnostics();
-      showToast('Microphone access required — check browser permissions or input device connection', 'error', 10000);
-      return;
+    if (needAudio) {
+      try {
+        mediaStream = await navigator.mediaDevices.getUserMedia({ audio: AUDIO_CONSTRAINTS });
+        showToast('Camera unavailable — continuing in audio-only mode', 'warning', 6000);
+      } catch (audioErr) {
+        console.error('Audio-only getUserMedia failed:', audioErr.message);
+        setStatus('disconnected', 'Mic Access Denied');
+        setState('muted');
+        updateDiagnostics();
+        showToast('Microphone access required — check browser permissions or input device connection', 'error', 10000);
+        return;
+      }
     }
   }
 
@@ -1818,7 +2111,14 @@ async function startCamera() {
   if (audioTracks.length > 0) {
     const track = audioTracks[0];
     setupAudioTrackListeners(track);
-    if (state === 'loading') setState('listening');
+    attachMicVisualizer();
+    await initVadIfNeeded();
+    if (checkAudioTrackMuteState()) {
+      updateMicMuteUI(true);
+    } else if (state === 'loading' || state === 'muted') {
+      setState('listening');
+      setStatus(wsOpen() ? 'connected' : 'disconnected', wsOpen() ? 'Connected' : 'Disconnected');
+    }
   } else {
     setStatus('disconnected', 'No Mic Device');
     setState('muted');
@@ -1868,10 +2168,51 @@ function captureFrame() {
   const ctx = canvas.getContext('2d');
   ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
   if (!isFrameSane(canvas, ctx)) {
-    console.warn('[CAMERA] Captured frame failed sanity check (blank/uniform/zero-size), skipping transmission.');
+    console.warn('[CAMERA] Captured frame failed sanity check (blank/uniform/zero-size), clearing stale face state.');
+    if (!demoModeActive && lastFaceDetectionState === 'face') {
+      updateFaceMetrics({ face_detected: false });
+    }
     return null;
   }
-  return canvas.toDataURL('image/jpeg', 0.85).split(',')[1];
+  return canvas.toDataURL('image/jpeg', 0.80).split(',')[1];
+}
+
+let liveVocalFrames = [];
+
+function scheduleLiveFaceTrack(delayMs = 80) {
+  if (faceTrackTimer) {
+    clearTimeout(faceTrackTimer);
+    faceTrackTimer = null;
+  }
+  if (cameraState !== 'live' || !cameraEnabled || sessionEnded || !isDocumentVisible) {
+    return;
+  }
+  faceTrackTimer = setTimeout(() => {
+    faceTrackTimer = null;
+    if (cameraState !== 'live' || !cameraEnabled || sessionEnded || !isDocumentVisible) return;
+    if (!wsOpen()) {
+      scheduleLiveFaceTrack(400);
+      return;
+    }
+    if (faceTrackInFlight) {
+      scheduleLiveFaceTrack(80);
+      return;
+    }
+    const frame = captureFrame();
+    if (!frame) {
+      scheduleLiveFaceTrack(180);
+      return;
+    }
+    faceTrackInFlight = true;
+    if (faceTrackFailSafeTimer) clearTimeout(faceTrackFailSafeTimer);
+    faceTrackFailSafeTimer = setTimeout(() => {
+      faceTrackInFlight = false;
+      scheduleLiveFaceTrack(120);
+    }, 900);
+    wsSend({ type: 'wellness_telemetry', image: frame });
+    const nextCadence = (speechActive || state === 'processing') ? 260 : 85;
+    scheduleLiveFaceTrack(nextCadence);
+  }, delayMs);
 }
 
 // ── VAD Handlers ──
@@ -1984,9 +2325,19 @@ function handleVadFrame(probs, frame) {
       return;
     }
     uttFrames.push(frame);
+    // Also stream periodic 1.1s vocal telemetry slices so Voice signals stay responsive live
+    if (!checkAudioTrackMuteState() && wsOpen()) {
+      liveVocalFrames.push(frame);
+      if (totalSamples(liveVocalFrames) >= 17600) {
+        const slice = concatFrames(liveVocalFrames);
+        liveVocalFrames = [];
+        wsSend({ type: 'wellness_telemetry', audio: float32ToWavBase64(slice) });
+      }
+    }
     const total = totalSamples(uttFrames);
     if (total - uttSamplesSent >= CHUNK_SECONDS * 16000) sendSpeechChunk(total);
   } else if (!speechActive) {
+    liveVocalFrames = [];
     phantomQuiet = 0;
     preFrames.push(frame);
     if (preFrames.length > PRE_FRAMES) preFrames.shift();
@@ -2206,9 +2557,9 @@ function addMessage(role, text, meta) {
   const div = document.createElement('div');
   div.className = `msg ${role}`;
   if (role === 'assistant') {
-    div.innerHTML = `<div class="assistant-avatar" aria-hidden="true"></div><div class="msg-content"><span class="body">${text}</span>${meta ? `<div class="meta">${meta}</div>` : ''}</div>`;
+    div.innerHTML = `<div class="msg-sender">${PARLOR_AVATAR_SVG}<span>Parlor</span></div><div class="msg-content"><span class="body">${text}</span>${meta ? `<div class="meta">${meta}</div>` : ''}</div>`;
   } else {
-    div.innerHTML = `<div class="body">${text}</div>${meta ? `<div class="meta">${meta}</div>` : ''}`;
+    div.innerHTML = `<div class="msg-sender">${USER_AVATAR_SVG}<span>You</span></div><div class="msg-content"><span class="body">${text}</span>${meta ? `<div class="meta">${meta}</div>` : ''}</div>`;
   }
   messagesDiv.appendChild(div);
   messagesDiv.scrollTop = messagesDiv.scrollHeight;
@@ -2232,9 +2583,74 @@ cameraToggle.addEventListener('click', () => {
     }
     setCameraState('off', 'user paused camera');
   } else {
-    startCamera();
+    startCamera(false);
   }
 });
+
+function endSession() {
+  sessionEnded = true;
+  clearFlushTimer();
+  speechActive = false;
+  serverHoldingAudio = false;
+  framePrefetched = false;
+  uttFrames = [];
+  uttSamplesSent = 0;
+  liveVocalFrames = [];
+  if (faceTrackTimer) {
+    clearTimeout(faceTrackTimer);
+    faceTrackTimer = null;
+  }
+  if (faceTrackFailSafeTimer) {
+    clearTimeout(faceTrackFailSafeTimer);
+    faceTrackFailSafeTimer = null;
+  }
+  faceTrackInFlight = false;
+  stopPlayback();
+
+  if (myvad) {
+    try {
+      if (typeof myvad.destroy === 'function') myvad.destroy();
+      else if (typeof myvad.pause === 'function') myvad.pause();
+    } catch (_) { }
+    myvad = null;
+  }
+
+  if (micSource) {
+    try { micSource.disconnect(); } catch (_) { }
+    micSource = null;
+  }
+
+  if (mediaStream) {
+    mediaStream.getTracks().forEach(t => {
+      try { t.enabled = false; } catch (_) { }
+      try { t.stop(); } catch (_) { }
+    });
+    mediaStream = null;
+  }
+  audioTrack = null;
+  if (video) {
+    video.srcObject = null;
+  }
+
+  if (wsOpen()) {
+    wsSend({ type: 'end_session' });
+  }
+
+  clearTimerChips();
+  delegationChips.forEach(c => c.remove());
+  delegationChips.clear();
+  setCameraState('off', 'session ended');
+  clearFaceMetrics();
+  clearVocalMetrics();
+  if (typeof clearWellnessOverview === 'function') clearWellnessOverview();
+  updateCameraFpsUI();
+
+  if (stateDot) stateDot.className = 'dot loading';
+  if (stateText) stateText.textContent = 'Session ended';
+  setStatus(wsOpen() ? 'connected' : 'disconnected', wsOpen() ? 'Connected' : 'Disconnected');
+  updateDiagnostics();
+  showToast('Session ended: camera and microphone released', 'success', 3500);
+}
 
 function setViewTab(tab) {
   const isDiag = tab === 'diagnostics';
@@ -2248,6 +2664,9 @@ function setViewTab(tab) {
   }
   if (diagnosticsRail) diagnosticsRail.hidden = !isDiag;
   if (wellnessRail) wellnessRail.hidden = isDiag;
+  if (pageMainHeading) {
+    pageMainHeading.textContent = isDiag ? 'Live diagnostics' : 'Affective wellness';
+  }
 }
 
 function bindViewSwitcher() {
@@ -2260,41 +2679,51 @@ function bindViewSwitcher() {
 }
 
 function bindQuickControls() {
-  if (videoLiveBadge) {
-    videoLiveBadge.addEventListener('click', () => {
-      landmarksVisible = !landmarksVisible;
-      const text = videoLiveBadge.querySelector('.badge-text');
-      if (text) text.textContent = landmarksVisible ? 'Face landmarks · live' : 'Face landmarks · hidden';
-      videoLiveBadge.classList.toggle('off', !landmarksVisible);
+  if (faceMeshToggle) {
+    landmarksVisible = Boolean(faceMeshToggle.checked);
+    faceMeshToggle.addEventListener('change', () => {
+      landmarksVisible = Boolean(faceMeshToggle.checked);
       if (!landmarksVisible) {
         clearLandmarkOverlay();
       } else if (demoModeActive) {
-        drawLandmarkOverlay(DEMO_DIAGNOSTICS.face.mesh_points);
+        drawLandmarkOverlay(DEMO_DIAGNOSTICS.face.mesh_points, true);
+      } else if (latestMeshPoints) {
+        drawLandmarkOverlay(latestMeshPoints, true);
       }
     });
   }
 
   if (micBtn) {
-    micBtn.addEventListener('click', () => {
-      if (!mediaStream) {
-        showToast('Microphone not initialized', 'warning');
+    micBtn.addEventListener('click', async () => {
+      const tracks = mediaStream ? mediaStream.getAudioTracks().filter(t => t.readyState === 'live') : [];
+      if (!tracks.length) {
+        await startCamera(true);
         return;
       }
-      const tracks = mediaStream.getAudioTracks();
-      if (!tracks.length) return;
       const willEnable = !tracks[0].enabled;
       tracks.forEach(t => t.enabled = willEnable);
       micBtn.classList.toggle('muted', !willEnable);
+      micBtn.classList.toggle('active', willEnable);
+      micBtn.setAttribute('aria-pressed', String(willEnable));
       if (willEnable) {
         setState('listening');
+        setStatus(wsOpen() ? 'connected' : 'disconnected', wsOpen() ? 'Connected' : 'Disconnected');
         showToast('Microphone active', 'success', 2000);
       } else {
         setState('muted');
+        setStatus('muted', 'Mic Muted');
+        clearVocalMetrics();
         showToast('Microphone muted', 'warning', 2000);
       }
       updateDiagnostics();
-      updateVocalMetrics(demoModeActive ? DEMO_DIAGNOSTICS.vocal : {});
+      if (demoModeActive) {
+        updateVocalMetrics(DEMO_DIAGNOSTICS.vocal, true);
+      }
     });
+  }
+
+  if (endSessionBtn) {
+    endSessionBtn.addEventListener('click', endSession);
   }
 
   if (wellnessSensitivityQuick && wellnessSensitivity) {
@@ -2347,19 +2776,19 @@ function initPrivacyObserver() {
           try {
             const url = new URL(entry.name);
             const isLocal = url.hostname === 'localhost' ||
-                            url.hostname === '127.0.0.1' ||
-                            url.hostname === '0.0.0.0' ||
-                            url.hostname === '::1' ||
-                            url.hostname === window.location.hostname;
+              url.hostname === '127.0.0.1' ||
+              url.hostname === '0.0.0.0' ||
+              url.hostname === '::1' ||
+              url.hostname === window.location.hostname;
             if (!isLocal) {
               nonLocalRequestCount++;
               updatePrivacyBadge();
             }
-          } catch (_) {}
+          } catch (_) { }
         }
       });
       observer.observe({ type: 'resource', buffered: true });
-    } catch (_) {}
+    } catch (_) { }
   }
 }
 
@@ -2377,27 +2806,26 @@ function updatePrivacyBadge() {
 function initFreshnessWatcher() {
   setInterval(() => {
     if (!demoModeActive) {
-      // Face freshness check (< 2.0s)
+      // Face freshness check (< 1.8s)
       const faceLiveTag = $('faceLiveTag') || $('diagFaceLiveStatus');
       if (faceLiveTag) {
-        const isLive = lastFaceSnapshotAt > 0 && (Date.now() - lastFaceSnapshotAt < 2000);
+        const isLive = lastFaceDetectionState === 'face' && lastFaceSnapshotAt > 0 && (Date.now() - lastFaceSnapshotAt < 1800);
         faceLiveTag.className = isLive ? 'diag-badge live' : 'diag-badge idle';
-        faceLiveTag.innerHTML = `<span class="badge-dot"></span> ${isLive ? 'LIVE' : 'IDLE'}`;
+        faceLiveTag.innerHTML = `<span class="badge-dot"></span> ${isLive ? 'Tracking' : (cameraEnabled && cameraState === 'live' ? 'No face' : 'Idle')}`;
         if (!isLive) {
           clearLandmarkOverlay();
-          if (faceEmptyState) faceEmptyState.hidden = false;
-          if (faceMiniCanvas) faceMiniCanvas.hidden = true;
         }
       }
-      // Voice freshness check (< 2.0s)
+      // Voice freshness check (< 2.5s)
       const voiceLiveTag = $('voiceLiveTag');
       if (voiceLiveTag) {
-        const isLive = lastVoiceSnapshotAt > 0 && (Date.now() - lastVoiceSnapshotAt < 2000);
-        voiceLiveTag.className = isLive ? 'diag-badge live' : 'diag-badge idle';
-        voiceLiveTag.innerHTML = `<span class="badge-dot"></span> ${isLive ? 'LIVE' : 'IDLE'}`;
+        const isMuted = checkAudioTrackMuteState();
+        const isLive = !isMuted && lastVoiceSnapshotAt > 0 && (Date.now() - lastVoiceSnapshotAt < 2500);
+        voiceLiveTag.className = isMuted ? 'diag-badge warn' : (isLive ? 'diag-badge periwinkle' : 'diag-badge idle');
+        voiceLiveTag.innerHTML = `<span class="badge-dot"></span> ${isMuted ? 'Muted' : (isLive ? 'On' : 'Idle')}`;
       }
     }
-  }, 500);
+  }, 400);
 }
 
 // ── Init ──
@@ -2405,6 +2833,7 @@ async function init() {
   initWaveformCanvas();
   initSparkline();
   initLandmarkCanvas();
+  ensureMeshTopology();
   initPrivacyObserver();
   initFreshnessWatcher();
 
@@ -2412,15 +2841,37 @@ async function init() {
     initWaveformCanvas();
     initSparkline();
     initLandmarkCanvas();
+    if (landmarksVisible) {
+      if (demoModeActive) {
+        drawLandmarkOverlay(DEMO_DIAGNOSTICS.face.mesh_points, true);
+      } else if (latestMeshPoints) {
+        drawLandmarkOverlay(latestMeshPoints, true);
+      }
+    }
   };
   window.addEventListener('resize', handleResize);
+  if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(() => {
+      initWaveformCanvas();
+      initLandmarkCanvas();
+      if (landmarksVisible) {
+        if (demoModeActive) {
+          drawLandmarkOverlay(DEMO_DIAGNOSTICS.face.mesh_points, true);
+        } else if (latestMeshPoints) {
+          drawLandmarkOverlay(latestMeshPoints, true);
+        }
+      }
+    });
+    if (viewportWrap) ro.observe(viewportWrap);
+    if (waveformCanvas) ro.observe(waveformCanvas);
+  }
 
   bindViewSwitcher();
   bindQuickControls();
   bindDiagnosticsControls();
   bindWellnessControls();
   bindDemoModeControls();
-  initStarterConversation();
+  updateConversationCount();
 
   // Initial state: Start clean with uninitialized/idle markers ('—') unless Demo mode is already on
   if (demoModeActive) {
@@ -2429,71 +2880,35 @@ async function init() {
   } else {
     clearFaceMetrics();
     clearVocalMetrics();
+    if (typeof clearWellnessOverview === 'function') clearWellnessOverview();
   }
+
+  // Start idle/periwinkle waveform animation immediately before waiting on permission prompts
+  drawWaveform();
 
   connect(); // Establish WebSocket connection immediately — do not wait for camera permission
   bindDiagnosticsControls();
-  await startCamera();
-
-  if (mediaStream && mediaStream.getAudioTracks().length) {
-    try {
-      myvad = await vad.MicVAD.new({
-        getStream: async () => new MediaStream(mediaStream.getAudioTracks()),
-      positiveSpeechThreshold: 0.5,
-      negativeSpeechThreshold: 0.25,
-      // Short redemption for fast turn-taking; the server's smart-turn
-      // classifier catches the cases where the user was merely pausing.
-      redemptionMs: 300,
-      minSpeechMs: 300,
-      preSpeechPadMs: 500,
-      onSpeechStart: handleSpeechStart,
-      onSpeechEnd: handleSpeechEnd,
-      onVADMisfire: () => {
-        // No speech-end will follow — let the next real utterance send a
-        // fresh frame instead of pointing the model at this stale one.
-        framePrefetched = false;
-        speechActive = false;
-        if (serverHoldingAudio) startFlushTimer();
-        // A false barge-in ends here: re-announce idle so a delegation
-        // result deferred by the interrupt isn't stranded.
-        if (state === 'listening') goListening();
-        console.log('VAD misfire (too short)');
-      },
-      onFrameProcessed: (probs, frame) => handleVadFrame(probs, Float32Array.from(frame)),
-      onnxWASMBasePath: "/static/vendor/",
-      baseAssetPath: "/static/vendor/",
-    });
-    myvad.start();
-  } catch (e) {
-    console.error('VAD init failed:', e);
-    showToast('Failed to initialize VAD engine', 'error');
-  }
-} else {
-  updateDiagnostics();
-}
+  await startCamera(true);
+  await initVadIfNeeded();
 
   // Init audio context on first user gesture for mic visualizer
-  // (browsers require user interaction to create AudioContext)
   const initAudio = () => {
     ensureAudioCtx();
-    if (audioCtx.state === 'suspended') audioCtx.resume();
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
     document.removeEventListener('click', initAudio);
     document.removeEventListener('keydown', initAudio);
   };
   document.addEventListener('click', initAudio);
   document.addEventListener('keydown', initAudio);
-  // Also try immediately (may work if page had prior interaction)
   ensureAudioCtx();
 
   if (checkAudioTrackMuteState()) {
     updateMicMuteUI(true);
-  } else {
+  } else if (state === 'loading') {
     setState('listening');
   }
-  drawWaveform();
   updateDiagnostics();
-
-  console.log('VAD initialized');
+  console.log('Parlor Diagnostics initialized');
 }
 
 let wellnessMuted = false;
@@ -2564,9 +2979,17 @@ function bindDemoModeControls() {
     if (demoModeActive) {
       updateFaceMetrics(DEMO_DIAGNOSTICS.face, true);
       updateVocalMetrics(DEMO_DIAGNOSTICS.vocal, true);
+      updateWellnessOverview({
+        tier: 2,
+        stress_level: 'High (Tier 2)',
+        explainable_reasoning: 'SIMULATED INPUT: Sustained elevated AU04 brow furrow and vocal perturbation injected for UI preview.',
+        trigger_decision: false,
+        insufficient_signal: false,
+      }, true);
     } else {
       clearFaceMetrics();
       updateVocalMetrics({});
+      clearWellnessOverview();
       updateFaceRailStatus();
     }
 
@@ -2758,26 +3181,153 @@ function updateBaselineUI(baseline) {
   if (!baseline) return;
   const el = $('baselineActiveVal');
   const icon = $('baselineCheckIcon');
-  if (baseline.calibrated) {
-    if (el) {
-      el.textContent = 'Personal baseline (local)';
-      el.className = 'verify-val ok';
-    }
-    if (icon) {
-      icon.textContent = '✓';
-      icon.className = 'check-icon';
-    }
+  const isCalibrated = Boolean(baseline.calibrated);
+  const isUsed = Boolean(isCalibrated && baseline.used);
+  if (el) {
+    el.textContent = isCalibrated
+      ? (baseline.status || 'active')
+      : (baseline.status || 'calibrating (0/60 s)');
+    el.className = isUsed ? 'verify-val ok' : 'verify-val neutral';
+  }
+  if (icon) {
+    icon.textContent = isUsed ? '✓' : '⚪';
+    icon.className = isUsed ? 'check-icon' : 'check-icon neutral';
+  }
+}
+
+const wellnessAssessmentHistory = [];
+let wellnessAlertCount = 0;
+
+function drawWellnessHistoryChart() {
+  const canvas = document.getElementById('wellnessHistoryCanvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const w = canvas.width || 320;
+  const h = canvas.height || 68;
+  ctx.clearRect(0, 0, w, h);
+
+  // Subtle horizontal guide lines for Tiers 0, 1, 2
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+  ctx.lineWidth = 1;
+  for (const ratio of [0.22, 0.50, 0.78]) {
+    const y = Math.round(h * ratio) + 0.5;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(w, y);
+    ctx.stroke();
+  }
+
+  const pts = wellnessAssessmentHistory.slice(-45);
+  if (!pts.length) return;
+  ctx.strokeStyle = '#34D399';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  pts.forEach((pt, idx) => {
+    const x = pts.length === 1 ? w * 0.5 : (idx / (pts.length - 1)) * (w - 16) + 8;
+    const clampedTier = pt.tier < 0 ? 0.2 : Math.max(0, Math.min(2, pt.tier));
+    const y = h * 0.78 - (clampedTier / 2) * (h * 0.56);
+    if (idx === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+  pts.forEach((pt, idx) => {
+    const x = pts.length === 1 ? w * 0.5 : (idx / (pts.length - 1)) * (w - 16) + 8;
+    const clampedTier = pt.tier < 0 ? 0.2 : Math.max(0, Math.min(2, pt.tier));
+    const y = h * 0.78 - (clampedTier / 2) * (h * 0.56);
+    ctx.fillStyle = pt.tier === 2 ? '#F43F5E' : (pt.tier === 1 ? '#F59E0B' : (pt.tier < 0 ? '#93A0B8' : '#34D399'));
+    ctx.beginPath();
+    ctx.arc(x, y, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+  });
+}
+
+function clearWellnessOverview() {
+  wellnessAssessmentHistory.length = 0;
+  wellnessAlertCount = 0;
+  const pill = document.getElementById('wellnessStateTier');
+  const reason = document.getElementById('wellnessStateReason');
+  const summary = document.getElementById('wellnessHistorySummary');
+  if (pill) {
+    pill.className = 'tier-pill tier-idle';
+    pill.innerHTML = '<span class="pill-dot"></span> —';
+  }
+  if (reason) reason.textContent = 'Awaiting live facial and vocal observation.';
+  if (summary) summary.textContent = 'Trajectory: —';
+  ['tierSegmentRelaxed', 'tierSegmentElevated', 'tierSegmentHigh', 'tierSegmentInsufficient'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.remove('active');
+  });
+  drawWellnessHistoryChart();
+}
+
+function updateWellnessOverview(assessment, simulated = false) {
+  if (!assessment) return;
+  const tier = Number(assessment.tier);
+  const insufficient = Boolean(assessment.insufficient_signal || tier < 0);
+  const pill = document.getElementById('wellnessStateTier');
+  const reason = document.getElementById('wellnessStateReason');
+  const summary = document.getElementById('wellnessHistorySummary');
+
+  const segIds = {
+    relaxed: document.getElementById('tierSegmentRelaxed'),
+    elevated: document.getElementById('tierSegmentElevated'),
+    high: document.getElementById('tierSegmentHigh'),
+    insufficient: document.getElementById('tierSegmentInsufficient'),
+  };
+  Object.values(segIds).forEach(el => { if (el) el.classList.remove('active'); });
+
+  let cls = 'tier-insufficient';
+  let label = 'Low Signal';
+  if (insufficient) {
+    cls = 'tier-insufficient';
+    label = 'Low Signal';
+    if (segIds.insufficient) segIds.insufficient.classList.add('active');
+  } else if (tier >= 2) {
+    cls = 'tier-high';
+    label = simulated ? 'High (Simulated)' : 'High';
+    if (segIds.high) segIds.high.classList.add('active');
+  } else if (tier === 1) {
+    cls = 'tier-elevated';
+    label = simulated ? 'Elevated (Simulated)' : 'Elevated';
+    if (segIds.elevated) segIds.elevated.classList.add('active');
   } else {
-    if (el) {
-      el.textContent = baseline.status || 'calibrating (0/60 s)';
-      el.className = 'verify-val neutral';
-    }
-    if (icon) {
-      icon.textContent = '⚪';
-      icon.className = 'check-icon neutral';
+    cls = 'tier-relaxed';
+    label = simulated ? 'Relaxed (Simulated)' : 'Relaxed';
+    if (segIds.relaxed) segIds.relaxed.classList.add('active');
+  }
+
+  if (pill) {
+    pill.className = `tier-pill ${cls}`;
+    pill.innerHTML = `<span class="pill-dot"></span> ${label}`;
+  }
+  if (reason) {
+    reason.textContent = assessment.explainable_reasoning || assessment.stress_level || '—';
+  }
+
+  if (!simulated) {
+    wellnessAssessmentHistory.push({ t: Date.now(), tier: insufficient ? -1 : tier, triggered: Boolean(assessment.trigger_decision) });
+    if (wellnessAssessmentHistory.length > 90) wellnessAssessmentHistory.shift();
+    if (assessment.trigger_decision) wellnessAlertCount++;
+  }
+  drawWellnessHistoryChart();
+
+  if (summary) {
+    if (simulated) {
+      summary.textContent = `Simulated assessment active · ${label}`;
+    } else if (wellnessAssessmentHistory.length) {
+      const valid = wellnessAssessmentHistory.filter(x => x.tier >= 0);
+      const trajLabel = insufficient
+        ? 'Insufficient sensor signal'
+        : (valid.length && valid[valid.length - 1].tier >= 2 ? 'Elevated tension trend' : (valid.length && valid[valid.length - 1].tier === 1 ? 'Moderate strain' : 'Within baseline'));
+      summary.textContent = `Trajectory: ${trajLabel} · ${wellnessAlertCount} alert${wellnessAlertCount === 1 ? '' : 's'}`;
+    } else {
+      summary.textContent = 'Trajectory: —';
     }
   }
 }
+window.updateWellnessOverview = updateWellnessOverview;
+window.clearWellnessOverview = clearWellnessOverview;
 
 document.addEventListener('DOMContentLoaded', () => {
   bindDiagnosticsControls();
@@ -2820,15 +3370,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  // Periodic wellness telemetry sender:
-  // - In Study Mode (QA or Protocol): capture & stream camera frames every 1.5s (1-2s cadence)
-  // - In Normal Mode: stream camera frames every ~7.5s while listening & idle
-  let telemetryTickCount = 0;
+  // Study Mode telemetry fallback heartbeat (live diagnostics uses scheduleLiveFaceTrack)
   setInterval(() => {
-    const inStudy = isStudyTelemetryActive();
-    telemetryTickCount++;
-    if (!inStudy && telemetryTickCount % 5 !== 0) return;
-    if (wsOpen() && cameraEnabled && (inStudy || (!speechActive && state === 'listening'))) {
+    if (isStudyTelemetryActive() && wsOpen() && cameraEnabled && !faceTrackInFlight) {
       const frame = captureFrame();
       if (frame) {
         wsSend({ type: 'wellness_telemetry', image: frame });
@@ -2912,7 +3456,7 @@ function setStudyBlinded(blinded) {
   if (overlay) overlay.hidden = !blinded;
 
   const cardsToToggle = document.querySelectorAll(
-    '#wellnessRail .wellness-tier-card, #wellnessRail .wellness-trend-card, #wellnessRail .fusion-card, #wellnessRail .exercise-launcher-card'
+    '#wellnessRail .wellness-tier-card, #wellnessRail .history-card, #wellnessRail .fusion-panel-card, #wellnessRail .exercise-launcher-card'
   );
   cardsToToggle.forEach(card => {
     card.style.display = blinded ? 'none' : '';
@@ -3172,6 +3716,15 @@ function startQualityCheck() {
         const r = Number(face.head_roll || 0).toFixed(0);
         poseEl.textContent = `Yaw ${y}° Pitch ${p}° Roll ${r}°`;
       }
+    } else {
+      ['qaAU04', 'qaAU07', 'qaAU15', 'qaAU20'].forEach(prefix => {
+        const bar = document.getElementById(`${prefix}Bar`);
+        const val = document.getElementById(`${prefix}Val`);
+        if (bar) bar.style.width = '0%';
+        if (val) val.textContent = '—';
+      });
+      const poseEl = document.getElementById('qaPoseVal');
+      if (poseEl) poseEl.textContent = 'Yaw —° Pitch —° Roll —°';
     }
 
     // 3. Strict AU Responsiveness Check across expression prompts (NO timeout bypass)
@@ -3192,7 +3745,7 @@ function startQualityCheck() {
 
     // 4. Lighting adequacy check (pixel luma & contrast)
     const lumaOk = (window.lastFrameLumaMean === undefined || window.lastFrameLumaMean >= 35) &&
-                   (window.lastFrameLumaStd === undefined || window.lastFrameLumaStd >= 5.0);
+      (window.lastFrameLumaStd === undefined || window.lastFrameLumaStd >= 5.0);
     const lightPass = camPass && faceDetected && lumaOk;
     updateQaCheckItem('qaCheckLight', lightPass);
 
@@ -3439,7 +3992,7 @@ function buildStudyWindowPayload(face, vocal, wellnessState, sessionState, trigg
   const w = wellnessState || {};
 
   const now = Date.now();
-  const faceStale = Boolean(f._receivedAt && (now - f._receivedAt > 5000));
+  const faceStale = Boolean(f._receivedAt && (now - f._receivedAt > 12000));
   const faceDetected = !faceStale && Boolean(f.face_detected);
   const speechDetected = Boolean(v.speech_detected);
 
@@ -3451,12 +4004,12 @@ function buildStudyWindowPayload(face, vocal, wellnessState, sessionState, trigg
   const steadiness = v.steadiness !== undefined
     ? (Number(v.steadiness) || 0.0)
     : (speechDetected
-        ? Math.max(0.0, Math.min(1.0, Math.round(100 - (jitterPct * 4 + shimmerPct * 3)) / 100))
-        : 0.0);
+      ? Math.max(0.0, Math.min(1.0, Math.round(100 - (jitterPct * 4 + shimmerPct * 3)) / 100))
+      : 0.0);
   const speechPace = Number(v.speech_pace_relative ?? v.speech_pace ?? 0.0) || 0.0;
 
   const hasAssessment = w.tier !== undefined && w.tier !== null;
-  const modelTier = hasAssessment ? Number(w.tier) : (faceDetected || speechDetected ? 0 : -1);
+  const modelTier = hasAssessment ? Number(w.tier) : -1;
   const confidence = (w.confidence_score !== undefined && w.confidence_score !== null)
     ? Number(w.confidence_score)
     : 0.0;
@@ -3483,6 +4036,7 @@ function buildStudyWindowPayload(face, vocal, wellnessState, sessionState, trigg
     pitch_delta_hz: pitchDeltaHz,
     jitter_pct: jitterPct,
     shimmer_pct: shimmerPct,
+    pause_ratio: Number(v.pause_ratio) || 0.0,
     steadiness: steadiness,
     speech_pace: speechPace,
     f0_std_hz: Number(v.f0_std_hz) || 0.0,
@@ -3499,9 +4053,23 @@ window.buildStudyWindowPayload = buildStudyWindowPayload;
 function startWindowLogger() {
   if (studySessionState.windowLoggerTimer) clearInterval(studySessionState.windowLoggerTimer);
   const logIntervalMs = window.__STUDY_SPEEDUP__ ? 500 : 2500;
+  let lastLoggedFaceAt = 0;
+  let lastLoggedVocalAt = 0;
+  let lastLoggedAssessAt = 0;
 
   studySessionState.windowLoggerTimer = setInterval(async () => {
     if (!studySessionState.active) return;
+
+    const fAt = Number(window.currentFaceSnapshot?._receivedAt || 0);
+    const vAt = Number(window.currentVocalSnapshot?._receivedAt || 0);
+    const aAt = Number(window.latestWellnessState?._receivedAt || 0);
+    if (fAt <= lastLoggedFaceAt && vAt <= lastLoggedVocalAt && aAt <= lastLoggedAssessAt) {
+      // No fresh sensor or assessment update arrived since last logged window; skip duplicate stale row
+      return;
+    }
+    lastLoggedFaceAt = Math.max(lastLoggedFaceAt, fAt);
+    lastLoggedVocalAt = Math.max(lastLoggedVocalAt, vAt);
+    lastLoggedAssessAt = Math.max(lastLoggedAssessAt, aAt);
 
     const curIdx = studySessionState.currentStepIndex;
     const payload = buildStudyWindowPayload(

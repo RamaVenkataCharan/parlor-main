@@ -87,12 +87,21 @@ def load_dataset(target_path: Path) -> Tuple[List[Dict[str, Any]], str]:
                         comp = int(ema.get("q1_emotional_tension", 1)) + int(ema.get("q2_perceived_demand", 1)) + int(ema.get("q3_somatic_symptoms", 1))
                         gt_tier = 0 if comp <= 5 else (1 if comp <= 10 else 2)
 
-                    # Match with system tier from observation windows
+                    # Match with system tier from observation windows (exclude insufficient_signal / tier < 0)
                     pair_wins = windows_by_pair.get((p_code, st), [])
-                    pred_tier = 0
-                    if pair_wins:
-                        tiers = [int(w.get("model_tier", 0)) for w in pair_wins if w.get("model_tier") is not None]
-                        pred_tier = int(np.round(np.mean(tiers))) if tiers else 0
+                    valid_tiers = [
+                        int(w["model_tier"])
+                        for w in pair_wins
+                        if not bool(w.get("insufficient_signal", False))
+                        and w.get("model_tier") is not None
+                        and int(w.get("model_tier", -1)) >= 0
+                    ]
+                    if valid_tiers:
+                        pred_tier = int(np.round(np.mean(valid_tiers)))
+                        stress_lvl = f"Tier {pred_tier}"
+                    else:
+                        pred_tier = -1
+                        stress_lvl = "insufficient signal"
 
                     paired_records.append({
                         "record_id": ema.get("response_id", f"ema_{idx}"),
@@ -105,7 +114,7 @@ def load_dataset(target_path: Path) -> Tuple[List[Dict[str, Any]], str]:
                         "is_developer": (role == "team"),
                         "system_assessment": {
                             "tier": pred_tier,
-                            "stress_level": f"Tier {pred_tier}"
+                            "stress_level": stress_lvl
                         }
                     })
                 except Exception:

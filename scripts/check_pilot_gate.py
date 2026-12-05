@@ -129,7 +129,8 @@ def evaluate_pilot_gate(
                         pass
 
     n = len(windows)
-    steps_seen = sorted({str(w.get("step", "")).lower() for w in windows})
+    windows_per_step = dict(Counter(str(w.get("step", "")).lower() for w in windows))
+    steps_seen = sorted(windows_per_step.keys())
     speech_step_wins = [w for w in windows if str(w.get("step", "")).lower() == "speech"]
 
     face_count = sum(1 for w in windows if bool(w.get("face_detected", False)))
@@ -164,6 +165,7 @@ def evaluate_pilot_gate(
     summary = {
         "participant_code": target_code,
         "total_windows": n,
+        "windows_per_step": windows_per_step,
         "ema_count": len(emas),
         "steps_seen": steps_seen,
         "face_detected_frac": round(face_frac, 4),

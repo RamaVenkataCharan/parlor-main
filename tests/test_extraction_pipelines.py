@@ -47,7 +47,7 @@ def test_vocal_extractor_with_sine_wave():
     assert res["latency_ms"] < 100.0  # Fast execution < 100ms
 
 
-def test_no_media_written_to_disk(tmp_path):
+def test_no_media_written_to_disk(tmp_path, monkeypatch):
     """Verify that feature extraction, full wellness cycles, and DB persistence never write raw media to disk."""
     import os
     import asyncio
@@ -55,10 +55,18 @@ def test_no_media_written_to_disk(tmp_path):
     from parlor import db
     from parlor.wellness import WellnessService
 
-    # 1. Capture list of media files in workspace and temp dir before processing
+    # 1. Isolate system temp dir for this test so OS background processes do not inject unrelated .tmp files,
+    #    while strictly capturing every temp/media file created by extraction or WellnessService.
     import tempfile
+    isolated_tmp = tmp_path / "isolated_temp"
+    isolated_tmp.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("TEMP", str(isolated_tmp))
+    monkeypatch.setenv("TMP", str(isolated_tmp))
+    monkeypatch.setenv("TMPDIR", str(isolated_tmp))
+    monkeypatch.setattr(tempfile, "tempdir", str(isolated_tmp))
+
     extensions = {".png", ".jpg", ".jpeg", ".bmp", ".wav", ".pcm", ".y4m", ".mp4", ".raw", ".webm", ".bin", ".tmp"}
-    scan_dirs = [".", tempfile.gettempdir()]
+    scan_dirs = [".", str(isolated_tmp), str(tmp_path)]
     media_before = {
         os.path.join(root, f)
         for d in scan_dirs

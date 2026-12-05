@@ -122,7 +122,7 @@ new_s55 = """<h3>5.5 Affective Validation and EMA Ground-Truth Study</h3>
 <li>Full 3x3 confusion matrix with marginals.</li>
 <li>Per-participant agreement breakdown.</li>
 <li>Tier 2 safety rates (False Positive Rate and False Negative Rate) computed separately with and without developers to detect confirmation bias.</li>
-<li>Fully tested and verified on <code>shared_state/toy_ema_records.json</code>.</li>
+<li>Synthetic fixture files expunged via <code>git rm</code>; insufficient-signal windows strictly excluded from accuracy calculations.</li>
 </ul>"""
 
 html = html.replace(old_s55, new_s55)

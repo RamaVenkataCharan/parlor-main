@@ -5,6 +5,7 @@ biomarkers (brow furrow, lid tightening, lip depression, jaw tension, and head p
 Includes graceful error fallbacks for unlit frames or missing faces.
 """
 
+import threading
 import time
 import math
 from typing import Dict, Any, Tuple, Optional
@@ -60,6 +61,9 @@ class FacialExtractor:
     def __init__(self, max_faces: int = 1, min_detection_confidence: float = 0.4):
         self.mp_available = MP_AVAILABLE
         self.face_mesh = None
+        self._last_ratio_log_time = 0.0
+        self._lock = threading.Lock()
+        self._last_frame_shape: Optional[Tuple[int, int]] = None
         if MP_AVAILABLE:
             try:
                 self.mp_face_mesh = mp.solutions.face_mesh
@@ -147,7 +151,12 @@ class FacialExtractor:
 
             h, w, _ = frame.shape
             rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB) if len(frame.shape) == 3 and frame.shape[2] == 3 else frame
-            results = self.face_mesh.process(rgb_frame)
+            frame_shape = (int(rgb_frame.shape[0]), int(rgb_frame.shape[1]))
+            with self._lock:
+                if self._last_frame_shape is not None and self._last_frame_shape != frame_shape:
+                    self.face_mesh.reset()
+                self._last_frame_shape = frame_shape
+                results = self.face_mesh.process(rgb_frame)
 
             if not results.multi_face_landmarks:
                 fallback_res["latency_ms"] = round((time.time() - t0) * 1000, 2)
@@ -254,13 +263,16 @@ class FacialExtractor:
                 yaw = _wrap_to_range(angles[1], 90.0)
                 roll = _wrap_to_range(angles[2], 90.0)
 
-            # Log raw geometric ratios before and after normalization
-            print(f"[FACIAL RAW RATIOS] ipd={ipd:.1f}px | brow_dist={brow_dist:.3f}->AU04={au04_furrow:.3f} | ear={avg_ear:.3f}->AU07={au07_lid_tight:.3f} | drop={corner_drop:.3f}->AU15={au15_depressor:.3f} | width={mouth_width:.3f}->AU20={au20_stretcher:.3f} | pitch={pitch:.1f}° yaw={yaw:.1f}° roll={roll:.1f}°")
+            # Log raw geometric ratios at most once per 2s to avoid flooding high-FPS logs
+            now_log = time.time()
+            if now_log - self._last_ratio_log_time >= 2.0:
+                self._last_ratio_log_time = now_log
+                print(f"[FACIAL RAW RATIOS] ipd={ipd:.1f}px | brow_dist={brow_dist:.3f}->AU04={au04_furrow:.3f} | ear={avg_ear:.3f}->AU07={au07_lid_tight:.3f} | drop={corner_drop:.3f}->AU15={au15_depressor:.3f} | width={mouth_width:.3f}->AU20={au20_stretcher:.3f} | pitch={pitch:.1f}° yaw={yaw:.1f}° roll={roll:.1f}°")
 
+            mesh_count = min(468, len(landmarks))
             mesh_points = [
-                [round(landmarks[idx].x, 3), round(landmarks[idx].y, 3)]
-                for idx in self.KEY_MESH_INDICES
-                if idx < len(landmarks)
+                [round(landmarks[idx].x, 4), round(landmarks[idx].y, 4)]
+                for idx in range(mesh_count)
             ]
 
             latency = round((time.time() - t0) * 1000, 2)
@@ -282,3 +294,36 @@ class FacialExtractor:
             print(f"[FACIAL EXTRACTION ERROR] {e}")
             fallback_res["latency_ms"] = round((time.time() - t0) * 1000, 2)
             return fallback_res
+
+    def reset(self) -> None:
+        """Reset stateful MediaPipe tracking ROI across camera or session transitions."""
+        with self._lock:
+            self._last_frame_shape = None
+            if self.mp_available and getattr(self, "face_mesh", None) is not None:
+                try:
+                    self.face_mesh.reset()
+                except Exception:
+                    pass
+
+    @staticmethod
+    def get_mesh_topology() -> Dict[str, Any]:
+        """Return canonical MediaPipe FaceMesh triangle tessellation and contour edges."""
+        if not MP_AVAILABLE:
+            return {
+                "tesselation": [], "face_oval": [], "left_eye": [],
+                "right_eye": [], "lips": [], "left_eyebrow": [], "right_eyebrow": [],
+            }
+        fm = mp.solutions.face_mesh
+
+        def _edges(conn: Any) -> list:
+            return [[a, b] for a, b in sorted({tuple(sorted((int(x), int(y)))) for x, y in conn})]
+
+        return {
+            "tesselation": _edges(fm.FACEMESH_TESSELATION),
+            "face_oval": _edges(fm.FACEMESH_FACE_OVAL),
+            "left_eye": _edges(fm.FACEMESH_LEFT_EYE),
+            "right_eye": _edges(fm.FACEMESH_RIGHT_EYE),
+            "lips": _edges(fm.FACEMESH_LIPS),
+            "left_eyebrow": _edges(fm.FACEMESH_LEFT_EYEBROW),
+            "right_eyebrow": _edges(fm.FACEMESH_RIGHT_EYEBROW),
+        }

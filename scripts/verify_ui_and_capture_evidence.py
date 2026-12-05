@@ -99,9 +99,9 @@ def run_verification():
         for i in range(demo_tags.count()):
             assert demo_tags.nth(i).is_visible(), f"Demo tag #{i} should be visible in Demo Mode"
 
-        # Check that demo face wireframe is rendered
-        face_mini = page.locator("#faceMiniCanvas")
-        assert face_mini.is_visible(), "Mini face canvas should be visible when demo face is active"
+        # Check that demo face mesh overlay is rendered
+        landmark_canvas = page.locator("#landmarkOverlay")
+        assert landmark_canvas.is_visible(), "Live landmark overlay canvas should be visible when demo face is active"
 
         demo_shot = EVIDENCE_DIR / "parlor_1440x900_demo_mode.png"
         page.screenshot(path=str(demo_shot))

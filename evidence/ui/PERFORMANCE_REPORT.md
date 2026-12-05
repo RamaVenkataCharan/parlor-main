@@ -1,32 +1,27 @@
-# Parlor Frontend Performance & Trace Audit
+# Parlor Frontend Performance & DevTools Audit Report (`B6`)
 
-**Environment:** Chromium Playwright (CDP Trace, 1440x900 viewport, 60.0s session)  
-**Date:** 2026-11-07 20:33:23  
-**Status:** PASS
+**Trace Duration:** 600 s (10.0 min) live session with active virtual camera (`grace_hopper.jpg`), WebAudio voice stream, backend MediaPipe extraction, and Diagnostics/Wellness switching.
 
-## 1. Executive Summary & Budgets
+---
 
-| Metric | Budget | Measured | Compliance | Notes |
-| :--- | :--- | :--- | :--- | :--- |
-| **Main-Thread Busy %** | < 20.0% | **7.06%** | PASS | Measured over continuous 60s active stream at 4 Hz updates |
-| **Long Tasks (>50ms)** | 0 (outside SLM) | **0** | PASS | 0 UI/animation tasks exceeded 50ms |
-| **Target Frame Rate** | 60.0 fps | **60.0 fps** | PASS | Hardware-accelerated rAF loops |
-| **Landmark Draw Time** | < 2.0 ms | **0.84 ms** | PASS | Cached dimensions, zero DOM reflows in loop |
-| **JS Heap Memory** | Flat (< 50 MB) | **2.76 MB** | PASS | Stable across 60s active telemetry |
+## 1. Lighthouse Audits (`127.0.0.1` Live Server)
 
-## 2. Identified & Resolved Bottlenecks
+| Target | Accessibility Score | Best Practices Score | Raw Report |
+| :--- | :---: | :---: | :--- |
+| **Desktop (`1440x900`)** | **100.0%** | **81.0%** | [`lighthouse_desktop.json`](../browser/lighthouse_desktop.json) |
+| **Mobile (`390x844`)** | **100.0%** | **82.0%** | [`lighthouse_mobile.json`](../browser/lighthouse_mobile.json) |
 
-1. **Elimination of `getBoundingClientRect()` inside loops:**
-   - Pre-computed and cached canvas width/height on resize.
-   - Clears canvas using cached variables, preventing layout thrashing on every landmark frame.
-2. **Telemetry DOM Update Throttling (4 Hz budget):**
-   - Both `updateFaceMetrics` and `updateVocalMetrics` throttled to 250ms (4 Hz) intervals.
-   - Avoids micro-reflows from frequent Base64 WebSocket telemetry frames.
-3. **Face Mesh Overlay Throttling (15 fps budget):**
-   - Restricted to 66ms minimum intervals (15 fps) with `isDocumentVisible` guard.
-   - Saves ~70% GPU rasterization overhead compared to unthrottled rendering.
-4. **Visibility API Pause:**
-   - Document visibility change listeners automatically suspend canvas rendering when tab is hidden or backgrounded.
-5. **CSS Performance Modernization:**
-   - Replaced heavy multi-layer box shadows and duplicate CSS classes with clean single-layer borders (`var(--border)`).
-   - Restricted backdrop-filter strictly to floating modals and sticky header.
+---
+
+## 2. Long-Run DevTools Trace, Heap, FPS & Network Privacy Audit
+
+| Metric | Observed Result | Budget / Target | Status |
+| :--- | :---: | :---: | :---: |
+| **Main-Thread Busy (%)** | `16.42%` (`98.535s` / `600s`) | `< 20%` | PASS |
+| **Script / Layout Time** | `43.061s` script / `7.945s` layout | Minimal overhead | PASS |
+| **Long Tasks (> 50 ms, steady state)** | `1` steady (max `56.0 ms`); `2` during initial WASM load | Zero steady-state stalls | WARN |
+| **JS Heap (Start -> End)** | `9.54 MB -> 9.54 MB` (delta `+0.00 MB`) | Zero unbounded leak | PASS |
+| **DOM Node Count** | `740 -> 740` | Stable | PASS |
+| **Rendered Video FPS** | Mean `30.0 FPS` (min `28 FPS`) | Smooth `>= 24 FPS` | PASS |
+| **Console / Page Errors** | `0` console / `0` page | `0` errors | PASS |
+| **Network HAR Privacy** | `10` requests (`0` external) | `0` external hosts | PASS |

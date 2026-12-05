@@ -1,0 +1,68 @@
+{
+  "lighthouse": {
+    "desktop": {
+      "accessibility_score": 100.0,
+      "best_practices_score": 81.0,
+      "failed_audits": [
+        {
+          "id": "deprecations",
+          "title": "Uses deprecated APIs",
+          "score": 0,
+          "displayValue": "1 warning found"
+        },
+        {
+          "id": "valid-source-maps",
+          "title": "Missing source maps for large first-party JavaScript",
+          "score": 0,
+          "displayValue": null
+        }
+      ],
+      "report_path": "evidence\\browser\\lighthouse_desktop.json"
+    },
+    "mobile": {
+      "accessibility_score": 100.0,
+      "best_practices_score": 82.0,
+      "failed_audits": [
+        {
+          "id": "deprecations",
+          "title": "Uses deprecated APIs",
+          "score": 0,
+          "displayValue": "1 warning found"
+        },
+        {
+          "id": "valid-source-maps",
+          "title": "Missing source maps for large first-party JavaScript",
+          "score": 0,
+          "displayValue": null
+        }
+      ],
+      "report_path": "evidence\\browser\\lighthouse_mobile.json"
+    }
+  },
+  "long_run_trace": {
+    "duration_s": 600,
+    "trace_events_count": 1328068,
+    "main_thread_busy_pct": 16.42,
+    "task_duration_s": 98.535,
+    "script_duration_s": 43.061,
+    "layout_duration_s": 7.945,
+    "startup_long_tasks_over_50ms_count": 2,
+    "long_tasks_over_50ms_count": 1,
+    "max_long_task_ms": 56.0,
+    "heap_start_mb": 9.54,
+    "heap_end_mb": 9.54,
+    "heap_delta_mb": 0.0,
+    "dom_nodes_start": 740,
+    "dom_nodes_end": 740,
+    "mean_fps": 30.0,
+    "min_fps": 28,
+    "console_errors_count": 0,
+    "console_errors": [],
+    "page_errors_count": 0,
+    "page_errors": [],
+    "har_entries_count": 10,
+    "external_requests_count": 0,
+    "external_urls": [],
+    "har_path": "evidence\\browser\\session_10min.har"
+  }
+}

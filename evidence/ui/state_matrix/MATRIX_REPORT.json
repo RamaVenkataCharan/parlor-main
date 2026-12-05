@@ -1,0 +1,141 @@
+{
+  "captured_count": 27,
+  "console_errors_live": [],
+  "screenshots": [
+    {
+      "file": "02_connected_idle_1440x900.png",
+      "mode": "LIVE",
+      "description": "Connected live at 1440x900"
+    },
+    {
+      "file": "04_face_live_468mesh.png",
+      "mode": "LIVE",
+      "description": "Live face detected with 468-vertex mesh, AUs, and solvePnP pose"
+    },
+    {
+      "file": "vp_1920x1080_diag.png",
+      "mode": "LIVE",
+      "description": "Diagnostics viewport 1920x1080"
+    },
+    {
+      "file": "vp_1280x720_diag.png",
+      "mode": "LIVE",
+      "description": "Diagnostics viewport 1280x720"
+    },
+    {
+      "file": "vp_1024x768_diag.png",
+      "mode": "LIVE",
+      "description": "Diagnostics viewport 1024x768"
+    },
+    {
+      "file": "vp_390x844_mobile.png",
+      "mode": "LIVE",
+      "description": "Diagnostics viewport 390x844"
+    },
+    {
+      "file": "vp_1280x720_wellness.png",
+      "mode": "LIVE",
+      "description": "Wellness Overview tab at 1280x720 (no intervention)"
+    },
+    {
+      "file": "03_no_face.png",
+      "mode": "LIVE",
+      "description": "Camera covered / blank -> overlay & AUs cleared + No face detected."
+    },
+    {
+      "file": "07_session_rejected_4001.png",
+      "mode": "LIVE",
+      "description": "Second tab rejected cleanly with 4001 & single non-stacking error toast"
+    },
+    {
+      "file": "15_study_consent.png",
+      "mode": "LIVE",
+      "description": "Study Mode Stage 1 Consent & Setup"
+    },
+    {
+      "file": "16a_study_qa_blocked.png",
+      "mode": "LIVE",
+      "description": "Study Mode Stage 2 QA Blocked when camera covered/absent"
+    },
+    {
+      "file": "16b_study_qa_passed_simulated.png",
+      "mode": "SIMULATED",
+      "description": "Study Mode Stage 2 QA Passed (threshold check enabled)"
+    },
+    {
+      "file": "17_study_step1_rest.png",
+      "mode": "LIVE",
+      "description": "Study Mode Step 1 Baseline Rest"
+    },
+    {
+      "file": "21_study_ema_survey.png",
+      "mode": "LIVE",
+      "description": "Study Mode Step EMA Survey Overlay"
+    },
+    {
+      "file": "18_study_step2_speech.png",
+      "mode": "LIVE",
+      "description": "Study Mode Step 2 Neutral Speech (assistant silent)"
+    },
+    {
+      "file": "19_study_step3_stressor.png",
+      "mode": "LIVE",
+      "description": "Study Mode Step 3 Timed Arithmetic Stressor"
+    },
+    {
+      "file": "20_study_step4_recovery.png",
+      "mode": "LIVE",
+      "description": "Study Mode Step 4 Recovery"
+    },
+    {
+      "file": "22_study_summary_completion.png",
+      "mode": "LIVE",
+      "description": "Study Mode Stage 4 Summary & Anonymized CSV Controls"
+    },
+    {
+      "file": "09_camera_denied_simulated.png",
+      "mode": "SIMULATED",
+      "description": "Camera permission denied (NotAllowedError placeholder & chip)"
+    },
+    {
+      "file": "10_mic_denied_simulated.png",
+      "mode": "SIMULATED",
+      "description": "Microphone permission denied (toast & mic muted state)"
+    },
+    {
+      "file": "01_connecting_simulated.png",
+      "mode": "SIMULATED",
+      "description": "Initial connecting state prior to WebSocket open"
+    },
+    {
+      "file": "05_speaking_vocal_active_simulated.png",
+      "mode": "SIMULATED",
+      "description": "Active voice metrics and speaking state"
+    },
+    {
+      "file": "08_model_server_down_simulated.png",
+      "mode": "SIMULATED",
+      "description": "Model server down (Offline badge & unavailable notice)"
+    },
+    {
+      "file": "06_reconnecting_simulated.png",
+      "mode": "SIMULATED",
+      "description": "WebSocket disconnected / Reconnecting banner"
+    },
+    {
+      "file": "11_insufficient_signal_simulated.png",
+      "mode": "SIMULATED",
+      "description": "Wellness Low Signal state (insufficient_signal=true)"
+    },
+    {
+      "file": "14_demo_mode_simulated.png",
+      "mode": "SIMULATED",
+      "description": "Demo Mode active with persistent SIMULATED INPUT badge"
+    },
+    {
+      "file": "13_wellness_with_intervention_simulated.png",
+      "mode": "SIMULATED",
+      "description": "Wellness tab with triggered intervention card & SIMULATED tag"
+    }
+  ]
+}

@@ -1,208 +1,223 @@
-============================= test session starts =============================
-platform win32 -- Python 3.12.13, pytest-9.1.1, pluggy-1.6.0 -- C:\Users\ramav\Documents\PROJECTS\parlor\parlor-main-main\.venv\Scripts\python.exe
-cachedir: .pytest_cache
-rootdir: C:\Users\ramav\Documents\PROJECTS\parlor\parlor-main-main
-configfile: pyproject.toml
-testpaths: tests
-plugins: anyio-4.13.0, platformdirs-4.14.2, base-url-2.1.0, cov-7.1.0, playwright-0.8.0
-collecting ... collected 161 items
-
-tests/test_camera_states.py::test_camera_state_placeholder_hidden_when_live[chromium] PASSED [  0%]
-tests/test_camera_states.py::test_camera_state_denied_shows_actionable_placeholder[chromium] PASSED [  1%]
-tests/test_camera_states.py::test_camera_state_busy_shows_actionable_placeholder[chromium] PASSED [  1%]
-tests/test_camera_states.py::test_camera_state_paused_and_resume[chromium] PASSED [  2%]
-tests/test_camera_states.py::test_stale_face_data_clears_after_1500ms[chromium] PASSED [  3%]
-tests/test_camera_states.py::test_mode_chip_display_and_switch_back[chromium] PASSED [  3%]
-tests/test_diagnostics_redesign.py::test_diagnostics_live_mesh_movement_resize_toggle_leave_mute_end_session[chromium] PASSED [  4%]
-tests/test_diagnostics_redesign.py::test_diagnostics_camera_permission_denied[chromium] PASSED [  4%]
-tests/test_study_and_ui_contracts.py::test_ui_contracts_baseline_wellness_toast_transcript_staleness_simulated[chromium] PASSED [  5%]
-tests/test_study_live_integration.py::test_live_wellness_to_study_logger_zero_mocks[chromium] PASSED [  6%]
-tests/test_study_playwright.py::test_study_qa_gate_strict_blocking_no_timeout_autopass_simulated[chromium] PASSED [  6%]
-tests/test_study_playwright.py::test_study_step2_suppresses_spoken_replies_and_streams_telemetry_simulated[chromium] PASSED [  7%]
-tests/test_study_playwright.py::test_study_mode_end_to_end_ui_layout_simulated[chromium] PASSED [  8%]
-tests/test_ui_diagnostics.py::test_diagnostics_button_clicks_reliably_during_camera_init[chromium] PASSED [  8%]
-tests/test_ui_mic_mute.py::test_mic_mute_detection_shows_amber_warning[chromium] PASSED [  9%]
-tests/test_conversation.py::test_short_question PASSED                   [  9%]
-tests/test_conversation.py::test_incomplete_utterance_is_held PASSED     [ 10%]
-tests/test_conversation.py::test_continuation_merges_held_audio PASSED   [ 11%]
-tests/test_conversation.py::test_thinking_pause_is_held SKIPPED (the...) [ 11%]
-tests/test_conversation.py::test_flush_answers_a_held_turn PASSED        [ 12%]
-tests/test_conversation.py::test_flush_on_genuine_trailoff PASSED        [ 13%]
-tests/test_conversation.py::test_chunked_speech_transcript_intact PASSED [ 13%]
-tests/test_conversation.py::test_camera_grounding_with_prefetched_frame PASSED [ 14%]
-tests/test_conversation.py::test_frame_freshness_across_turns PASSED     [ 14%]
-tests/test_conversation.py::test_long_question_transcript_and_response PASSED [ 15%]
-tests/test_conversation.py::test_clipped_ending_not_hallucinated PASSED  [ 16%]
-tests/test_conversation.py::test_noisy_audio PASSED                      [ 16%]
-tests/test_conversation.py::test_multi_turn_memory PASSED                [ 17%]
-tests/test_conversation.py::test_text_only_turn PASSED                   [ 18%]
-tests/test_delegation.py::test_research_question_is_delegated_and_delivered PASSED [ 18%]
-tests/test_delegation.py::test_conversation_continues_while_delegation_runs PASSED [ 19%]
-tests/test_delegation.py::test_failed_delegation_is_spoken_not_silent PASSED [ 19%]
-tests/test_delegation.py::test_plain_question_is_not_delegated PASSED    [ 20%]
-tests/test_delegation.py::test_research_mode_disabled_by_default PASSED  [ 21%]
-tests/test_delegation.py::test_research_toggle_reports_configuration_status PASSED [ 21%]
-tests/test_demo_mode.py::test_trigger_manager_preserves_simulated_meta PASSED [ 22%]
-tests/test_demo_mode.py::test_intervention_generator_simulated_attribute PASSED [ 22%]
-tests/test_demo_mode.py::test_wellness_service_demo_mode_toggle PASSED   [ 23%]
-tests/test_diagnostics_redesign.py::test_mesh_topology_endpoint_returns_canonical_connections PASSED [ 24%]
-tests/test_elapsed.py::test_elapsed_phrase_buckets[5-a few seconds] PASSED [ 24%]
-tests/test_elapsed.py::test_elapsed_phrase_buckets[20-about 20 seconds] PASSED [ 25%]
-tests/test_elapsed.py::test_elapsed_phrase_buckets[44-about 40 seconds] PASSED [ 26%]
-tests/test_elapsed.py::test_elapsed_phrase_buckets[60-about a minute] PASSED [ 26%]
-tests/test_elapsed.py::test_elapsed_phrase_buckets[89-about a minute] PASSED [ 27%]
-tests/test_elapsed.py::test_elapsed_phrase_buckets[130-about 2 minutes] PASSED [ 27%]
-tests/test_elapsed.py::test_elapsed_phrase_buckets[600-about 10 minutes] PASSED [ 28%]
-tests/test_elapsed.py::test_elapsed_phrase_buckets[3600-about an hour] PASSED [ 29%]
-tests/test_elapsed.py::test_elapsed_phrase_buckets[7200-about 2 hours] PASSED [ 29%]
-tests/test_elapsed.py::test_time_note_reaches_model FAILED               [ 30%]
-tests/test_extraction_pipelines.py::test_facial_extractor_fallback_on_empty_image PASSED [ 31%]
-tests/test_extraction_pipelines.py::test_facial_extractor_with_blank_canvas PASSED [ 31%]
-tests/test_extraction_pipelines.py::test_vocal_extractor_fallback_on_silence PASSED [ 32%]
-tests/test_extraction_pipelines.py::test_vocal_extractor_with_sine_wave PASSED [ 32%]
-tests/test_extraction_pipelines.py::test_no_media_written_to_disk PASSED [ 33%]
-tests/test_extraction_pipelines.py::test_facial_head_pose_known_rotations PASSED [ 34%]
-.\.venv\Scripts\python.exe : W0000 00:00:1796482975.891291   14928 inference_feedback_manager.cc:114] Feedback manager 
-requires a model with a single signature inference. Disabling support for feedback tensors.
-At line:1 char:522
-+ ... -Seconds 1; .\.venv\Scripts\python.exe -m pytest -v --tb=short *> evi ...
-+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    + CategoryInfo          : NotSpecified: (W0000 00:00:179...edback tensors.:String) [], RemoteException
-    + FullyQualifiedErrorId : NativeCommandError
- 
-tests/test_extraction_pipelines.py::test_vocal_extractor_speech_pace_relative PASSED [ 34%]
-tests/test_extraction_pipelines.py::test_frontal_face_pose_within_bounds PASSED [ 35%]
-tests/test_fusion.py::test_fusion_engine_empty_state PASSED              [ 36%]
-tests/test_fusion.py::test_fusion_engine_with_sample_history PASSED      [ 36%]
-tests/test_history.py::test_rotation_never_orphans_a_reply[2] PASSED     [ 37%]
-tests/test_history.py::test_rotation_never_orphans_a_reply[3] PASSED     [ 37%]
-tests/test_history.py::test_rotation_never_orphans_a_reply[4] PASSED     [ 38%]
-tests/test_history.py::test_rotation_never_orphans_a_reply[5] PASSED     [ 39%]
-tests/test_history.py::test_rotation_never_orphans_a_reply[6] PASSED     [ 39%]
-tests/test_history.py::test_rotation_never_orphans_a_reply[7] PASSED     [ 40%]
-tests/test_history.py::test_rotation_never_orphans_a_reply[8] PASSED     [ 40%]
-tests/test_history.py::test_rotation_never_orphans_a_reply[9] PASSED     [ 41%]
-tests/test_history.py::test_rotation_never_orphans_a_reply[10] PASSED    [ 42%]
-tests/test_history.py::test_rotation_never_orphans_a_reply[11] PASSED    [ 42%]
-tests/test_history.py::test_rotation_drops_oldest_and_keeps_newest PASSED [ 43%]
-tests/test_history.py::test_tiny_history_is_untouched[0] PASSED          [ 44%]
-tests/test_history.py::test_tiny_history_is_untouched[1] PASSED          [ 44%]
-tests/test_listen.py::test_listen_turns_are_silent PASSED                [ 45%]
-tests/test_listen.py::test_listen_does_not_hold_incomplete_speech PASSED [ 45%]
-tests/test_listen.py::test_spoken_command_exits_listen_and_conversation_resumes PASSED [ 46%]
-tests/test_listen.py::test_ui_stop_button_exits_listen PASSED            [ 47%]
-tests/test_llama_startup.py::test_prefers_llama_server PASSED            [ 47%]
-tests/test_llama_startup.py::test_falls_back_to_unified_binary PASSED    [ 48%]
-tests/test_llama_startup.py::test_missing_binary_says_how_to_install PASSED [ 49%]
-tests/test_llama_startup.py::test_old_build_is_refused_with_upgrade_hint PASSED [ 49%]
-tests/test_llama_startup.py::test_floor_is_per_model PASSED              [ 50%]
-tests/test_llama_startup.py::test_version_probed_on_root_binary PASSED   [ 50%]
-tests/test_llama_startup.py::test_unparseable_version_fails_open PASSED  [ 51%]
-tests/test_mic_mute.py::test_mic_mute_detection_when_track_muted PASSED  [ 52%]
-tests/test_mic_mute.py::test_mic_unmute_detection_when_track_active PASSED [ 52%]
-tests/test_mode_switch.py::test_mode_switch_state_transitions_and_subsequent_utterances PASSED [ 53%]
-tests/test_mode_switch.py::test_processing_and_speaking_watchdog_timeout_reset PASSED [ 54%]
-tests/test_mode_switch.py::test_mode_switch_clears_floor_busy_mid_buffered_audio PASSED [ 54%]
-tests/test_mode_switch.py::test_one_off_translation_request_does_not_switch_mode PASSED [ 55%]
-tests/test_mode_switch.py::test_one_off_translation_queries_negative_tests PASSED [ 55%]
-tests/test_overlay_transform.py::test_center_preservation PASSED         [ 56%]
-tests/test_overlay_transform.py::test_16_9_cover_and_mirror PASSED       [ 57%]
-tests/test_overlay_transform.py::test_4_3_to_16_9_cover PASSED           [ 57%]
-tests/test_overlay_transform.py::test_portrait_to_landscape_cover PASSED [ 58%]
-tests/test_overlay_transform.py::test_crop_subregion PASSED              [ 59%]
-tests/test_phase2_resilience.py::test_single_session_policy_rejects_second_connection PASSED [ 59%]
-tests/test_phase2_resilience.py::test_llama_server_health_check_functions PASSED [ 60%]
-tests/test_phase2_resilience.py::test_app_camera_mic_fallback_logic PASSED [ 60%]
-tests/test_phase3_interventions.py::test_trigger_manager_consecutive_cycle_requirement PASSED [ 61%]
-tests/test_phase3_interventions.py::test_trigger_manager_sensitivity_modes PASSED [ 62%]
-tests/test_phase3_interventions.py::test_intervention_generator_personalized_output PASSED [ 62%]
-tests/test_phase3_interventions.py::test_trigger_manager_insufficient_signal_hold_policy PASSED [ 63%]
-tests/test_phase5_live_wellness.py::test_insufficient_signal_honesty PASSED [ 63%]
-W0000 00:00:1796483063.863206    6744 inference_feedback_manager.cc:114] Feedback manager requires a model with a 
-single signature inference. Disabling support for feedback tensors.
-tests/test_phase5_live_wellness.py::test_graceful_degradation_when_slm_offline PASSED [ 64%]
-tests/test_phase5_live_wellness.py::test_consecutive_stress_triggers_intervention PASSED [ 65%]
-tests/test_phase5_live_wellness.py::test_sensitivity_modes_and_mute PASSED [ 65%]
-W0000 00:00:1796483063.931870    5360 inference_feedback_manager.cc:114] Feedback manager requires a model with a 
-single signature inference. Disabling support for feedback tensors.
-W0000 00:00:1796483063.940768   30108 inference_feedback_manager.cc:114] Feedback manager requires a model with a 
-single signature inference. Disabling support for feedback tensors.
-tests/test_phase5_live_wellness.py::test_snooze_functionality PASSED     [ 66%]
-tests/test_phase5_live_wellness.py::test_server_websocket_wellness_controls PASSED [ 67%]
-tests/test_robustness.py::test_glitch_audio_releases_client PASSED       [ 67%]
-tests/test_robustness.py::test_interrupt_aborts_generation PASSED        [ 68%]
-tests/test_robustness.py::test_turns_queue_while_processing PASSED       [ 68%]
-tests/test_robustness.py::test_fresh_conversation_per_connection PASSED  [ 69%]
-tests/test_robustness.py::test_context_rotation_survives PASSED          [ 70%]
-tests/test_robustness.py::test_live_info_request_without_research_mode_declines PASSED [ 70%]
-tests/test_stream_parser.py::test_canonical_forms[batch] PASSED          [ 71%]
-tests/test_stream_parser.py::test_canonical_forms[char3] PASSED          [ 72%]
-tests/test_stream_parser.py::test_canonical_forms[tokenwise] PASSED      [ 72%]
-tests/test_stream_parser.py::test_tag_with_spaces_around_colon PASSED    [ 73%]
-tests/test_stream_parser.py::test_newline_directly_after_tag_does_not_empty_transcript PASSED [ 73%]
-tests/test_stream_parser.py::test_missing_newline_does_not_swallow_the_reply PASSED [ 74%]
-tests/test_stream_parser.py::test_missing_tag_falls_back_to_plain_response PASSED [ 75%]
-tests/test_stream_parser.py::test_stray_text_before_tag_becomes_response_prefix PASSED [ 75%]
-tests/test_stream_parser.py::test_tag_split_mid_word PASSED              [ 76%]
-tests/test_stream_parser.py::test_no_transcript_mode_streams_directly_and_cuts_imitated_tag PASSED [ 77%]
-tests/test_stream_parser.py::test_imitated_markup_in_response_is_never_spoken PASSED [ 77%]
-tests/test_stream_parser.py::test_runaway_transcript_line_is_cut_not_hoarded PASSED [ 78%]
-tests/test_stream_parser.py::test_streaming_matches_batch_for_every_split_point PASSED [ 78%]
-tests/test_stream_parser.py::test_instruction_echo_is_detected_against_production_prompts PASSED [ 79%]
-tests/test_stream_parser.py::test_genuine_transcripts_pass_the_echo_guard PASSED [ 80%]
-tests/test_stream_parser.py::test_xml_like_text_is_ordinary_speech PASSED [ 80%]
-tests/test_stream_parser.py::test_no_speech_annotations_are_not_user_words PASSED [ 81%]
-tests/test_stream_parser.py::test_quoted_prompt_phrases_are_not_echoes PASSED [ 81%]
-tests/test_study_and_ui_contracts.py::test_evaluate_ema_excludes_insufficient_signal_windows_simulated PASSED [ 82%]
-tests/test_study_and_ui_contracts.py::test_pilot_check_cli_and_windows_per_step_simulated PASSED [ 83%]
-tests/test_study_and_ui_contracts.py::test_baseline_calibrator_used_flag_semantics PASSED [ 83%]
-tests/test_study_and_ui_contracts.py::test_study_csv_export_contains_all_vocal_columns_simulated PASSED [ 84%]
-tests/test_study_and_ui_contracts.py::test_study_mode_suppresses_server_spoken_replies_live PASSED [ 85%]
-tests/test_study_mode.py::test_consent_and_adult_gating PASSED           [ 85%]
-tests/test_study_mode.py::test_group_separation_and_code_reuse PASSED    [ 86%]
-tests/test_study_mode.py::test_auto_generated_participant_codes PASSED   [ 86%]
-tests/test_study_mode.py::test_strict_zero_media_sanitizer PASSED        [ 87%]
-tests/test_study_mode.py::test_window_and_ema_logging_with_tier_mapping PASSED [ 88%]
-tests/test_study_mode.py::test_participant_withdrawal_erasure PASSED     [ 88%]
-tests/test_study_mode.py::test_anonymized_csv_export PASSED              [ 89%]
-tests/test_study_mode.py::test_server_rest_api PASSED                    [ 90%]
-tests/test_study_mode.py::test_participant_code_whitespace_trimming PASSED [ 90%]
-tests/test_study_mode.py::test_ema_boundary_score_mappings PASSED        [ 91%]
-tests/test_study_mode.py::test_multiple_sequential_withdrawals PASSED    [ 91%]
-tests/test_study_mode.py::test_wellness_service_vocal_snapshot_and_insufficient_assessment PASSED [ 92%]
-tests/test_study_mode.py::test_pilot_gate_pass_and_fail_modes_simulated PASSED [ 93%]
-tests/test_timer.py::test_timer_set_rings_and_speaks PASSED              [ 93%]
-tests/test_timer.py::test_timer_cancel PASSED                            [ 94%]
-tests/test_timer.py::test_timer_rings_during_listen_mode PASSED          [ 95%]
-tests/test_transcription_stability.py::test_transcripts_stay_faithful_as_audio_accumulates PASSED [ 95%]
-tests/test_transcription_stability.py::test_nonspeech_audio_never_becomes_user_words PASSED [ 96%]
-tests/test_transcription_stability.py::test_transcripts_stay_faithful_after_rotation PASSED [ 96%]
-tests/test_translation.py::test_translation_renders_speech_instead_of_answering PASSED [ 97%]
-tests/test_translation.py::test_translation_does_not_hold_incomplete_speech PASSED [ 98%]
-tests/test_translation.py::test_spoken_command_exits_translation PASSED  [ 98%]
-tests/test_translation.py::test_ui_stop_button_exits_translation PASSED  [ 99%]
-tests/test_z_failure.py::test_llama_death_fails_gracefully PASSED        [100%]
-
-================================== FAILURES ===================================
-________________________ test_time_note_reaches_model _________________________
-tests\test_elapsed.py:43: in test_time_note_reaches_model
-    assert any(w in t.text.lower()
-E   AssertionError: I can't tell you exactly how long you were quiet because I don't have access to that information. I'm here to chat whenever you're ready to talk. 
-E   assert False
-E    +  where False = any(<generator object test_time_note_reaches_model.<locals>.<genexpr> at 0x000001421AD81380>)
-============================== warnings summary ===============================
-<frozen importlib._bootstrap>:488
-  <frozen importlib._bootstrap>:488: DeprecationWarning: Type google._upb._message.MessageMapContainer uses PyType_Spec with a metaclass that has custom tp_new. This is deprecated and will no longer be allowed in Python 3.14.
-
-<frozen importlib._bootstrap>:488
-  <frozen importlib._bootstrap>:488: DeprecationWarning: Type google._upb._message.ScalarMapContainer uses PyType_Spec with a metaclass that has custom tp_new. This is deprecated and will no longer be allowed in Python 3.14.
-
-tests/test_study_live_integration.py::test_live_wellness_to_study_logger_zero_mocks[chromium]
-tests/test_extraction_pipelines.py::test_frontal_face_pose_within_bounds
-  C:\Users\ramav\Documents\PROJECTS\parlor\parlor-main-main\.venv\Lib\site-packages\google\protobuf\symbol_database.py:55: UserWarning: SymbolDatabase.GetPrototype() is deprecated. Please use message_factory.GetMessageClass() instead. SymbolDatabase.GetPrototype() will be removed soon.
-    warnings.warn('SymbolDatabase.GetPrototype() is deprecated. Please '
-
--- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-=========================== short test summary info ===========================
-FAILED tests/test_elapsed.py::test_time_note_reaches_model - AssertionError: ...
-====== 1 failed, 159 passed, 1 skipped, 4 warnings in 562.06s (0:09:22) =======
+============================= test session starts =============================
+platform win32 -- Python 3.12.13, pytest-9.1.1, pluggy-1.6.0 -- C:\Users\ramav\Documents\PROJECTS\parlor\parlor-main-main\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\Users\ramav\Documents\PROJECTS\parlor\parlor-main-main
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.13.0, platformdirs-4.14.2, base-url-2.1.0, cov-7.1.0, playwright-0.8.0
+collecting ... collected 178 items
+
+tests/test_camera_states.py::test_camera_state_placeholder_hidden_when_live[chromium] PASSED [  0%]
+tests/test_camera_states.py::test_camera_state_denied_shows_actionable_placeholder[chromium] PASSED [  1%]
+tests/test_camera_states.py::test_camera_state_busy_shows_actionable_placeholder[chromium] PASSED [  1%]
+tests/test_camera_states.py::test_camera_state_paused_and_resume[chromium] PASSED [  2%]
+tests/test_camera_states.py::test_stale_face_data_clears_after_1500ms[chromium] PASSED [  2%]
+tests/test_camera_states.py::test_mode_chip_display_and_switch_back[chromium] PASSED [  3%]
+tests/test_diagnostics_redesign.py::test_diagnostics_live_mesh_movement_resize_toggle_leave_mute_end_session[chromium] PASSED [  3%]
+tests/test_diagnostics_redesign.py::test_diagnostics_camera_permission_denied[chromium] PASSED [  4%]
+tests/test_prepilot_contracts.py::test_ui_wellness_unavailable_and_study_payload_states[chromium] PASSED [  5%]
+tests/test_study_and_ui_contracts.py::test_ui_contracts_baseline_wellness_toast_transcript_staleness_simulated[chromium] PASSED [  5%]
+tests/test_study_live_integration.py::test_live_wellness_to_study_logger_zero_mocks[chromium] PASSED [  6%]
+tests/test_study_playwright.py::test_study_qa_gate_strict_blocking_no_timeout_autopass_simulated[chromium] PASSED [  6%]
+tests/test_study_playwright.py::test_study_step2_suppresses_spoken_replies_and_streams_telemetry_simulated[chromium] PASSED [  7%]
+tests/test_study_playwright.py::test_study_mode_end_to_end_ui_layout_simulated[chromium] PASSED [  7%]
+tests/test_ui_diagnostics.py::test_diagnostics_button_clicks_reliably_during_camera_init[chromium] PASSED [  8%]
+tests/test_ui_mic_mute.py::test_mic_mute_detection_shows_amber_warning[chromium] PASSED [  8%]
+tests/test_conversation.py::test_short_question PASSED                   [  9%]
+tests/test_conversation.py::test_incomplete_utterance_is_held PASSED     [ 10%]
+tests/test_conversation.py::test_continuation_merges_held_audio PASSED   [ 10%]
+tests/test_conversation.py::test_thinking_pause_is_held SKIPPED (the...) [ 11%]
+tests/test_conversation.py::test_flush_answers_a_held_turn PASSED        [ 11%]
+tests/test_conversation.py::test_flush_on_genuine_trailoff PASSED        [ 12%]
+tests/test_conversation.py::test_chunked_speech_transcript_intact PASSED [ 12%]
+tests/test_conversation.py::test_camera_grounding_with_prefetched_frame PASSED [ 13%]
+tests/test_conversation.py::test_frame_freshness_across_turns PASSED     [ 14%]
+tests/test_conversation.py::test_long_question_transcript_and_response PASSED [ 14%]
+tests/test_conversation.py::test_clipped_ending_not_hallucinated PASSED  [ 15%]
+tests/test_conversation.py::test_noisy_audio PASSED                      [ 15%]
+tests/test_conversation.py::test_multi_turn_memory PASSED                [ 16%]
+tests/test_conversation.py::test_text_only_turn PASSED                   [ 16%]
+tests/test_delegation.py::test_research_question_is_delegated_and_delivered PASSED [ 17%]
+tests/test_delegation.py::test_conversation_continues_while_delegation_runs PASSED [ 17%]
+tests/test_delegation.py::test_failed_delegation_is_spoken_not_silent PASSED [ 18%]
+tests/test_delegation.py::test_plain_question_is_not_delegated PASSED    [ 19%]
+tests/test_delegation.py::test_research_mode_disabled_by_default PASSED  [ 19%]
+tests/test_delegation.py::test_research_toggle_reports_configuration_status PASSED [ 20%]
+tests/test_demo_mode.py::test_trigger_manager_preserves_simulated_meta PASSED [ 20%]
+tests/test_demo_mode.py::test_intervention_generator_simulated_attribute PASSED [ 21%]
+tests/test_demo_mode.py::test_wellness_service_demo_mode_toggle PASSED   [ 21%]
+tests/test_diagnostics_redesign.py::test_mesh_topology_endpoint_returns_canonical_connections PASSED [ 22%]
+tests/test_elapsed.py::test_elapsed_phrase_buckets[5-a few seconds] PASSED [ 23%]
+tests/test_elapsed.py::test_elapsed_phrase_buckets[20-about 20 seconds] PASSED [ 23%]
+tests/test_elapsed.py::test_elapsed_phrase_buckets[44-about 40 seconds] PASSED [ 24%]
+tests/test_elapsed.py::test_elapsed_phrase_buckets[60-about a minute] PASSED [ 24%]
+tests/test_elapsed.py::test_elapsed_phrase_buckets[89-about a minute] PASSED [ 25%]
+tests/test_elapsed.py::test_elapsed_phrase_buckets[130-about 2 minutes] PASSED [ 25%]
+tests/test_elapsed.py::test_elapsed_phrase_buckets[600-about 10 minutes] PASSED [ 26%]
+tests/test_elapsed.py::test_elapsed_phrase_buckets[3600-about an hour] PASSED [ 26%]
+tests/test_elapsed.py::test_elapsed_phrase_buckets[7200-about 2 hours] PASSED [ 27%]
+tests/test_elapsed.py::test_time_note_reaches_model PASSED               [ 28%]
+tests/test_extraction_pipelines.py::test_facial_extractor_fallback_on_empty_image PASSED [ 28%]
+tests/test_extraction_pipelines.py::test_facial_extractor_with_blank_canvas W0000 00:00:1796750953.199588   19936 inference_feedback_manager.cc:114] Feedback manager requires a model with a single signature inference. Disabling support for feedback tensors.
+PASSED [ 29%]
+tests/test_extraction_pipelines.py::test_vocal_extractor_fallback_on_silence PASSED [ 29%]
+tests/test_extraction_pipelines.py::test_vocal_extractor_with_sine_wave PASSED [ 30%]
+tests/test_extraction_pipelines.py::test_no_media_written_to_disk PASSED [ 30%]
+tests/test_extraction_pipelines.py::test_facial_head_pose_known_rotations PASSED [ 31%]
+tests/test_extraction_pipelines.py::test_vocal_extractor_speech_pace_relative PASSED [ 32%]
+tests/test_extraction_pipelines.py::test_frontal_face_pose_within_bounds PASSED [ 32%]
+tests/test_fusion.py::test_fusion_engine_empty_state PASSED              [ 33%]
+tests/test_fusion.py::test_fusion_engine_with_sample_history PASSED      [ 33%]
+tests/test_history.py::test_rotation_never_orphans_a_reply[2] PASSED     [ 34%]
+tests/test_history.py::test_rotation_never_orphans_a_reply[3] PASSED     [ 34%]
+tests/test_history.py::test_rotation_never_orphans_a_reply[4] PASSED     [ 35%]
+tests/test_history.py::test_rotation_never_orphans_a_reply[5] PASSED     [ 35%]
+tests/test_history.py::test_rotation_never_orphans_a_reply[6] PASSED     [ 36%]
+tests/test_history.py::test_rotation_never_orphans_a_reply[7] PASSED     [ 37%]
+tests/test_history.py::test_rotation_never_orphans_a_reply[8] PASSED     [ 37%]
+tests/test_history.py::test_rotation_never_orphans_a_reply[9] PASSED     [ 38%]
+tests/test_history.py::test_rotation_never_orphans_a_reply[10] PASSED    [ 38%]
+tests/test_history.py::test_rotation_never_orphans_a_reply[11] PASSED    [ 39%]
+tests/test_history.py::test_rotation_drops_oldest_and_keeps_newest PASSED [ 39%]
+tests/test_history.py::test_tiny_history_is_untouched[0] PASSED          [ 40%]
+tests/test_history.py::test_tiny_history_is_untouched[1] PASSED          [ 41%]
+tests/test_listen.py::test_listen_turns_are_silent PASSED                [ 41%]
+tests/test_listen.py::test_listen_does_not_hold_incomplete_speech PASSED [ 42%]
+tests/test_listen.py::test_spoken_command_exits_listen_and_conversation_resumes PASSED [ 42%]
+tests/test_listen.py::test_ui_stop_button_exits_listen PASSED            [ 43%]
+tests/test_llama_startup.py::test_prefers_llama_server PASSED            [ 43%]
+tests/test_llama_startup.py::test_falls_back_to_unified_binary PASSED    [ 44%]
+tests/test_llama_startup.py::test_missing_binary_says_how_to_install PASSED [ 44%]
+tests/test_llama_startup.py::test_old_build_is_refused_with_upgrade_hint PASSED [ 45%]
+tests/test_llama_startup.py::test_floor_is_per_model PASSED              [ 46%]
+tests/test_llama_startup.py::test_version_probed_on_root_binary PASSED   [ 46%]
+tests/test_llama_startup.py::test_unparseable_version_fails_open PASSED  [ 47%]
+tests/test_mic_mute.py::test_mic_mute_detection_when_track_muted PASSED  [ 47%]
+tests/test_mic_mute.py::test_mic_unmute_detection_when_track_active PASSED [ 48%]
+tests/test_mode_switch.py::test_mode_switch_state_transitions_and_subsequent_utterances PASSED [ 48%]
+tests/test_mode_switch.py::test_processing_and_speaking_watchdog_timeout_reset PASSED [ 49%]
+tests/test_mode_switch.py::test_mode_switch_clears_floor_busy_mid_buffered_audio PASSED [ 50%]
+tests/test_mode_switch.py::test_one_off_translation_request_does_not_switch_mode PASSED [ 50%]
+tests/test_mode_switch.py::test_one_off_translation_queries_negative_tests PASSED [ 51%]
+tests/test_overlay_transform.py::test_center_preservation PASSED         [ 51%]
+tests/test_overlay_transform.py::test_16_9_cover_and_mirror PASSED       [ 52%]
+tests/test_overlay_transform.py::test_4_3_to_16_9_cover PASSED           [ 52%]
+tests/test_overlay_transform.py::test_portrait_to_landscape_cover PASSED [ 53%]
+tests/test_overlay_transform.py::test_crop_subregion PASSED              [ 53%]
+tests/test_phase2_resilience.py::test_single_session_policy_rejects_second_connection PASSED [ 54%]
+tests/test_phase2_resilience.py::test_llama_server_health_check_functions PASSED [ 55%]
+tests/test_phase2_resilience.py::test_app_camera_mic_fallback_logic PASSED [ 55%]
+tests/test_phase3_interventions.py::test_trigger_manager_consecutive_cycle_requirement PASSED [ 56%]
+tests/test_phase3_interventions.py::test_trigger_manager_sensitivity_modes PASSED [ 56%]
+tests/test_phase3_interventions.py::test_intervention_generator_personalized_output PASSED [ 57%]
+tests/test_phase3_interventions.py::test_trigger_manager_insufficient_signal_hold_policy PASSED [ 57%]
+tests/test_phase5_live_wellness.py::test_insufficient_signal_honesty PASSED [ 58%]
+tests/test_phase5_live_wellness.py::test_graceful_degradation_when_slm_offline PASSED [ 58%]
+tests/test_phase5_live_wellness.py::test_consecutive_stress_triggers_intervention PASSED [ 59%]
+tests/test_phase5_live_wellness.py::test_sensitivity_modes_and_mute PASSED [ 60%]W0000 00:00:1796751057.402532    7920 inference_feedback_manager.cc:114] Feedback manager requires a model with a single signature inference. Disabling support for feedback tensors.
+
+tests/test_phase5_live_wellness.py::test_snooze_functionality PASSED     [ 60%]W0000 00:00:1796751057.414759    8120 inference_feedback_manager.cc:114] Feedback manager requires a model with a single signature inference. Disabling support for feedback tensors.
+
+tests/test_phase5_live_wellness.py::test_server_websocket_wellness_controls PASSED [ 61%]
+tests/test_prepilot_contracts.py::test_honest_model_failure_never_defaults_to_tier0_calm[not json at all {{{-malformed_json] PASSED [ 61%]
+tests/test_prepilot_contracts.py::test_honest_model_failure_never_defaults_to_tier0_calm[{"stress_level": "Low (Tier 0)"}-missing_required_keys] PASSED [ 62%]
+tests/test_prepilot_contracts.py::test_honest_model_failure_never_defaults_to_tier0_calm[{"stress_level": "Extreme (Tier 9)", "primary_drivers": ["AU04"], "explainable_reasoning": "x", "confidence_score": 0.9}-unknown_stress_tier] PASSED [ 62%]
+tests/test_prepilot_contracts.py::test_honest_model_failure_never_defaults_to_tier0_calm[{"stress_level": "High (Tier 2)", "primary_drivers": "AU04", "explainable_reasoning": "x", "confidence_score": 0.9}-invalid_primary_drivers] PASSED [ 63%]
+tests/test_prepilot_contracts.py::test_honest_model_failure_never_defaults_to_tier0_calm[{"stress_level": "High (Tier 2)", "primary_drivers": ["AU04"], "explainable_reasoning": "valid", "confidence_score": 1.4}-confidence_out_of_bounds] PASSED [ 64%]
+tests/test_prepilot_contracts.py::test_honest_model_failure_never_defaults_to_tier0_calm[{"stress_level": "High (Tier 2)", "primary_drivers": ["AU04"], "explainable_reasoning": "valid", "confidence_score": true}-invalid_confidence_type] PASSED [ 64%]
+tests/test_prepilot_contracts.py::test_engine_offline_and_both_sensors_absent_distinct PASSED [ 65%]
+tests/test_prepilot_contracts.py::test_trigger_manager_holds_on_unknown_tier PASSED [ 65%]
+tests/test_prepilot_contracts.py::test_fusion_prompt_truthful_features_units_and_missing_modality PASSED [ 66%]
+tests/test_prepilot_contracts.py::test_server_side_strict_local_blocks_external_delegation PASSED [ 66%]
+tests/test_prepilot_contracts.py::test_study_pilot_group_and_no_fake_likert_defaults PASSED [ 67%]
+tests/test_prepilot_contracts.py::test_evaluate_ema_reconciles_registry_excludes_invalid_and_pairs_sessions PASSED [ 67%]
+tests/test_prepilot_contracts.py::test_evaluate_ema_legacy_json_rejects_permissive_defaults PASSED [ 68%]
+tests/test_prepilot_contracts.py::test_pilot_gate_allows_tier0_false_trigger_and_fails_exact_5pct_dups PASSED [ 69%]
+tests/test_prepilot_contracts.py::test_stream_parser_strips_duplicated_transcript_nospeech_marker PASSED [ 69%]
+tests/test_prepilot_contracts.py::test_action_decider_parses_spaced_transcript_and_sanitizes_missing_tag PASSED [ 70%]
+tests/test_robustness.py::test_glitch_audio_releases_client PASSED       [ 70%]
+tests/test_robustness.py::test_interrupt_aborts_generation PASSED        [ 71%]
+tests/test_robustness.py::test_turns_queue_while_processing PASSED       [ 71%]
+tests/test_robustness.py::test_fresh_conversation_per_connection PASSED  [ 72%]
+tests/test_robustness.py::test_context_rotation_survives PASSED          [ 73%]
+tests/test_robustness.py::test_live_info_request_without_research_mode_declines PASSED [ 73%]
+tests/test_stream_parser.py::test_canonical_forms[batch] PASSED          [ 74%]
+tests/test_stream_parser.py::test_canonical_forms[char3] PASSED          [ 74%]
+tests/test_stream_parser.py::test_canonical_forms[tokenwise] PASSED      [ 75%]
+tests/test_stream_parser.py::test_tag_with_spaces_around_colon PASSED    [ 75%]
+tests/test_stream_parser.py::test_newline_directly_after_tag_does_not_empty_transcript PASSED [ 76%]
+tests/test_stream_parser.py::test_missing_newline_does_not_swallow_the_reply PASSED [ 76%]
+tests/test_stream_parser.py::test_missing_tag_falls_back_to_plain_response PASSED [ 77%]
+tests/test_stream_parser.py::test_stray_text_before_tag_becomes_response_prefix PASSED [ 78%]
+tests/test_stream_parser.py::test_tag_split_mid_word PASSED              [ 78%]
+tests/test_stream_parser.py::test_no_transcript_mode_streams_directly_and_cuts_imitated_tag PASSED [ 79%]
+tests/test_stream_parser.py::test_imitated_markup_in_response_is_never_spoken PASSED [ 79%]
+tests/test_stream_parser.py::test_runaway_transcript_line_is_cut_not_hoarded PASSED [ 80%]
+tests/test_stream_parser.py::test_streaming_matches_batch_for_every_split_point PASSED [ 80%]
+tests/test_stream_parser.py::test_instruction_echo_is_detected_against_production_prompts PASSED [ 81%]
+tests/test_stream_parser.py::test_genuine_transcripts_pass_the_echo_guard PASSED [ 82%]
+tests/test_stream_parser.py::test_xml_like_text_is_ordinary_speech PASSED [ 82%]
+tests/test_stream_parser.py::test_no_speech_annotations_are_not_user_words PASSED [ 83%]
+tests/test_stream_parser.py::test_quoted_prompt_phrases_are_not_echoes PASSED [ 83%]
+tests/test_study_and_ui_contracts.py::test_evaluate_ema_excludes_insufficient_signal_windows_simulated PASSED [ 84%]
+tests/test_study_and_ui_contracts.py::test_pilot_check_cli_and_windows_per_step_simulated PASSED [ 84%]
+tests/test_study_and_ui_contracts.py::test_baseline_calibrator_used_flag_semantics PASSED [ 85%]
+tests/test_study_and_ui_contracts.py::test_study_csv_export_contains_all_vocal_columns_simulated PASSED [ 85%]
+tests/test_study_and_ui_contracts.py::test_study_mode_suppresses_server_spoken_replies_live PASSED [ 86%]
+tests/test_study_mode.py::test_consent_and_adult_gating PASSED           [ 87%]
+tests/test_study_mode.py::test_group_separation_and_code_reuse PASSED    [ 87%]
+tests/test_study_mode.py::test_auto_generated_participant_codes PASSED   [ 88%]
+tests/test_study_mode.py::test_strict_zero_media_sanitizer PASSED        [ 88%]
+tests/test_study_mode.py::test_window_and_ema_logging_with_tier_mapping PASSED [ 89%]
+tests/test_study_mode.py::test_participant_withdrawal_erasure PASSED     [ 89%]
+tests/test_study_mode.py::test_anonymized_csv_export PASSED              [ 90%]
+tests/test_study_mode.py::test_server_rest_api PASSED                    [ 91%]
+tests/test_study_mode.py::test_participant_code_whitespace_trimming PASSED [ 91%]
+tests/test_study_mode.py::test_ema_boundary_score_mappings PASSED        [ 92%]
+tests/test_study_mode.py::test_multiple_sequential_withdrawals PASSED    [ 92%]
+tests/test_study_mode.py::test_wellness_service_vocal_snapshot_and_insufficient_assessment PASSED [ 93%]
+tests/test_study_mode.py::test_pilot_gate_pass_and_fail_modes_simulated PASSED [ 93%]
+tests/test_timer.py::test_timer_set_rings_and_speaks PASSED              [ 94%]
+tests/test_timer.py::test_timer_cancel PASSED                            [ 94%]
+tests/test_timer.py::test_timer_rings_during_listen_mode PASSED          [ 95%]
+tests/test_transcription_stability.py::test_transcripts_stay_faithful_as_audio_accumulates FAILED [ 96%]
+tests/test_transcription_stability.py::test_nonspeech_audio_never_becomes_user_words PASSED [ 96%]
+tests/test_transcription_stability.py::test_transcripts_stay_faithful_after_rotation PASSED [ 97%]
+tests/test_translation.py::test_translation_renders_speech_instead_of_answering PASSED [ 97%]
+tests/test_translation.py::test_translation_does_not_hold_incomplete_speech PASSED [ 98%]
+tests/test_translation.py::test_spoken_command_exits_translation PASSED  [ 98%]
+tests/test_translation.py::test_ui_stop_button_exits_translation PASSED  [ 99%]
+tests/test_z_failure.py::test_llama_death_fails_gracefully PASSED        [100%]
+
+================================== FAILURES ===================================
+_____________ test_transcripts_stay_faithful_as_audio_accumulates _____________
+tests\test_transcription_stability.py:80: in test_transcripts_stay_faithful_as_audio_accumulates
+    assert not failures, f"transcripts drifted on later turns:\n{detail}"
+E   AssertionError: transcripts drifted on later turns:
+E     turn 7 (capital_france): wer 1.0 > 0.15
+E     
+E     session:
+E     turn 1 filler_color: marker=complete wer=0.0 heard='my favorite color is turquoise like the sea near my childhood home.'
+E     turn 2 filler_pet: marker=complete wer=0.0 heard='i adopted a golden retriever puppy last month and named him biscuit.'
+E     turn 3 filler_baking: marker=complete wer=0.0 heard='on weekends i like to bake sourdough bread with rosemary and olives.'
+E     turn 4 filler_novel: marker=complete wer=0.0 heard='i have been reading a mystery novel set in lisbon about a missing violin.'
+E     turn 5 filler_jazz: marker=complete wer=0.0 heard='lately i have been listening to a lot of jazz piano records in the evening.'
+E     turn 6 filler_garden: marker=complete wer=0.0 heard='this spring i want to plant tomatoes and basil on my balcony.'
+E     turn 7 capital_france: marker=complete wer=1.0 heard=None
+E   assert not ['turn 7 (capital_france): wer 1.0 > 0.15']
+============================== warnings summary ===============================
+<frozen importlib._bootstrap>:488
+  <frozen importlib._bootstrap>:488: DeprecationWarning: Type google._upb._message.MessageMapContainer uses PyType_Spec with a metaclass that has custom tp_new. This is deprecated and will no longer be allowed in Python 3.14.
+
+<frozen importlib._bootstrap>:488
+  <frozen importlib._bootstrap>:488: DeprecationWarning: Type google._upb._message.ScalarMapContainer uses PyType_Spec with a metaclass that has custom tp_new. This is deprecated and will no longer be allowed in Python 3.14.
+
+tests/test_study_live_integration.py::test_live_wellness_to_study_logger_zero_mocks[chromium]
+tests/test_extraction_pipelines.py::test_frontal_face_pose_within_bounds
+  C:\Users\ramav\Documents\PROJECTS\parlor\parlor-main-main\.venv\Lib\site-packages\google\protobuf\symbol_database.py:55: UserWarning: SymbolDatabase.GetPrototype() is deprecated. Please use message_factory.GetMessageClass() instead. SymbolDatabase.GetPrototype() will be removed soon.
+    warnings.warn('SymbolDatabase.GetPrototype() is deprecated. Please '
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+FAILED tests/test_transcription_stability.py::test_transcripts_stay_faithful_as_audio_accumulates
+====== 1 failed, 176 passed, 1 skipped, 4 warnings in 587.67s (0:09:47) =======

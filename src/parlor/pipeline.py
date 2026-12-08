@@ -170,7 +170,7 @@ class StreamParser:
                 # the rest, rather than holding TTS hostage.
                 m = SENTENCE_END_RE.search(self._buf)
                 newline = m.end() - 1 if m else len(self._buf) - 1
-            self.transcript = self._buf[:newline].strip() or None
+            self.transcript = strip_transcript_prefixes(self._buf[:newline])
             self.response = (self._before_tag + self._buf[newline + 1:]).lstrip()
             self._awaiting = False
             self._buf = ""
@@ -206,7 +206,7 @@ class StreamParser:
                 # the rest is the reply — never swallow it all silently.
                 m = SENTENCE_END_RE.search(self._buf)
                 cut = m.end() if m else len(self._buf)
-                self.transcript = self._buf[:cut].strip() or None
+                self.transcript = strip_transcript_prefixes(self._buf[:cut])
                 self.response = self._before_tag + self._buf[cut:]
             else:
                 self.response = self._buf
@@ -219,7 +219,21 @@ class StreamParser:
 
 # ── turn execution ────────────────────────────────────────────────────────
 
+_LEADING_TRANSCRIPT_TAGS_RE = re.compile(
+    r"^(?:#{2,}[ \t]*TRANSCRIPT[ \t]*:[ \t]*)+", re.IGNORECASE
+)
+
+
+def strip_transcript_prefixes(text: str | None) -> str | None:
+    """Strip any residual or duplicated leading '###TRANSCRIPT:' marker from extracted transcript text."""
+    if not text:
+        return None
+    stripped = _LEADING_TRANSCRIPT_TAGS_RE.sub("", text).strip()
+    return stripped or None
+
+
 def _norm_words(text: str) -> list[str]:
+    return re.sub(r"[^a-z0-9' ]+", " ", text.lower()).split()
     return re.sub(r"[^a-z0-9' ]+", " ", text.lower()).split()
 
 
@@ -355,6 +369,7 @@ async def run_turn(ws, messages: list, interrupted: asyncio.Event,
         text the model echoed (a live flush-turn bug on real mics), and
         never a non-speech annotation ('(no speech)', '[Silence]'): that
         is the model reporting there were no words to transcribe."""
+        text = strip_transcript_prefixes(text)
         if not text:
             return None
         if NO_SPEECH_RE.match(text):

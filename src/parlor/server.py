@@ -251,7 +251,7 @@ try:
 except ValueError:
     print("TIME_NOTE_MIN_S is not a number — using 120s")
     TIME_NOTE_MIN_S = 120.0
-TIME_NOTE = " (Time note: {phrase} of quiet passed before this message.)"
+TIME_NOTE = " (Time note: {phrase} of quiet passed before this message — use this duration directly if the user asks how long they were quiet.)"
 
 # The model has no clock; the start time anchors rough what-time-is-it
 # awareness. Formatted ONCE at connect — never re-formatted mid-session.
@@ -739,7 +739,7 @@ async def _run_session(ws: WebSocket):
         from the tag era: a fragment task gives the reasoner nothing to
         work with, and a runaway decision must not queue an HTTP call per
         imagined task."""
-        if not delegation or not mode.allows_delegation:
+        if reasoner.strict_local_locked() or not delegation or not mode.allows_delegation:
             return
         task_words = [w for w in re.split(r"[\s_]+", task) if w]
         if len(task_words) < 3:
@@ -995,7 +995,8 @@ async def _run_session(ws: WebSocket):
                     "baseline_used": bool(baseline_data.get("used", False)),
                     "baseline_mode": baseline_data.get("status", "calibrating (0/60 s)"),
                     "private_on_device": True,
-                    "research_opt_in": bool(research_opted_in),
+                    "strict_local": reasoner.strict_local_locked(),
+                    "research_opt_in": bool(research_opted_in and not reasoner.strict_local_locked()),
                     "research_configured": reasoner.enabled()
                 })
                 continue
@@ -1048,8 +1049,9 @@ async def _run_session(ws: WebSocket):
 
             if msg.get("type") == "set_research_opt_in":
                 opt_in = bool(msg.get("enabled", False))
+                strict_locked = reasoner.strict_local_locked()
                 is_configured = reasoner.enabled()
-                research_opted_in = opt_in and is_configured
+                research_opted_in = opt_in and is_configured and not strict_locked
                 delegation = research_opted_in
                 clock = time.strftime("%A at %I:%M %p").replace(" 0", " ")
                 system = (SYSTEM_PROMPT + SESSION_CLOCK.format(clock=clock)
@@ -1057,10 +1059,11 @@ async def _run_session(ws: WebSocket):
                 if history and history[0].get("role") == "system":
                     history[0]["content"] = system
                 print(f"[RESEARCH MODE] User opt-in {'ENABLED' if delegation else 'DISABLED'} "
-                      f"(configured={is_configured})")
+                      f"(configured={is_configured}, strict_local={strict_locked})")
                 await send_json(ws, {"type": "research_opt_in_changed",
                                      "enabled": delegation,
-                                     "configured": is_configured})
+                                     "configured": is_configured,
+                                     "strict_local": strict_locked})
                 continue
 
             if msg.get("type") == "set_demo_mode":
@@ -1101,7 +1104,11 @@ async def _run_session(ws: WebSocket):
                 if vector and wellness_service:
                     prompt_used = wellness_service.fusion_engine.format_prompt(vector)
                     print("[TEST CYCLE] Invoking live SLM reasoning...")
-                    slm_input = await wellness_service._call_slm_reasoning(prompt_used)
+                    try:
+                        slm_input = await wellness_service._call_slm_reasoning(prompt_used)
+                    except Exception as exc:
+                        from parlor.wellness import build_unavailable_slm_output
+                        slm_input = build_unavailable_slm_output("engine_unavailable", str(exc))
                     print(f"[TEST CYCLE] SLM result: {slm_input.get('stress_level')}")
                 else:
                     slm_input = msg.get("slm_output", {
@@ -1111,29 +1118,24 @@ async def _run_session(ws: WebSocket):
                         "confidence_score": 0.95,
                         "ambiguity_note": None
                     })
+                    from parlor.wellness import validate_slm_output, build_unavailable_slm_output
+                    if not isinstance(slm_input, dict) or not slm_input.get("assessment_unavailable"):
+                        ok_slm, validated_slm, err_reason = validate_slm_output(slm_input)
+                        if not ok_slm or validated_slm is None:
+                            reason_code = (err_reason or "invalid_schema").split(":", 1)[0]
+                            slm_input = build_unavailable_slm_output(reason_code, err_reason or "")
+                        else:
+                            slm_input = validated_slm
                 if wellness_service:
                     should_fire, category, meta = wellness_service.trigger_manager.evaluate(slm_input)
                     if is_sim:
                         meta["simulated"] = True
-                    tier_int = WellnessService._parse_tier(slm_input.get("stress_level", "Low (Tier 0)"))
-                    assessment_pkg = {
-                        "timestamp": time.time(),
-                        "tier": tier_int,
-                        "stress_level": slm_input.get("stress_level", "Low (Tier 0)"),
-                        "confidence_score": float(slm_input.get("confidence_score", 0.0)),
-                        "primary_drivers": slm_input.get("primary_drivers", []),
-                        "explainable_reasoning": slm_input.get("explainable_reasoning", ""),
-                        "ambiguity_note": slm_input.get("ambiguity_note"),
-                        "insufficient_signal": tier_int < 0,
-                        "trigger_decision": bool(should_fire),
-                        "intervention_category": category,
-                        "is_simulated": is_sim,
-                        "meta": meta,
-                    }
+                    assessment_pkg = wellness_service._build_assessment_pkg(slm_input, should_fire, category, meta)
+                    assessment_pkg["is_simulated"] = is_sim
                     wellness_service._latest_assessment = assessment_pkg
                     await dispatch_wellness_assessment(assessment_pkg)
                     intervention_pkg = None
-                    if should_fire:
+                    if should_fire and not assessment_pkg.get("assessment_unavailable"):
                         intervention_pkg = wellness_service.intervention_generator.generate(category, slm_input)
                         if is_sim:
                             intervention_pkg["is_simulated"] = True
@@ -1143,6 +1145,8 @@ async def _run_session(ws: WebSocket):
                         "consecutive_count": wellness_service.trigger_manager.consecutive_high_stress_count,
                         "should_fire": should_fire,
                         "intervention_fired": intervention_pkg is not None,
+                        "assessment_unavailable": assessment_pkg.get("assessment_unavailable", False),
+                        "unavailable_reason": assessment_pkg.get("unavailable_reason"),
                         "metadata": meta,
                         "slm_output": slm_input,
                         "prompt": prompt_used,

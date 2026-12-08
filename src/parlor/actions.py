@@ -25,9 +25,11 @@ cache is what makes deciding cheap.
 """
 
 import json
+import re
 from dataclasses import dataclass
 
 from parlor import llama
+from parlor.pipeline import TRANSCRIPT_TAG_RE, strip_transcript_prefixes
 
 # One prompt per session mode: the head must know what "no change" means
 # ("conversation" reported while already conversing is state, not an
@@ -108,17 +110,26 @@ def decide_after(messages: list, current_mode: str) -> ActionDecision:
         if last_user and assistant_reply:
             break
 
-    if "###TRANSCRIPT:" in assistant_reply:
-        parts = assistant_reply.split("###TRANSCRIPT:", 1)[1]
+    extracted_user = False
+    m_tag = TRANSCRIPT_TAG_RE.search(assistant_reply)
+    if m_tag:
+        parts = assistant_reply[m_tag.end():]
         if "\n" in parts:
             t, r = parts.split("\n", 1)
-            if t.strip() and "(no speech)" not in t.lower():
-                last_user = t.strip()
+            t_clean = strip_transcript_prefixes(t)
+            if t_clean and "(no speech)" not in t_clean.lower():
+                last_user = t_clean
+                extracted_user = True
             assistant_reply = r.strip()
         else:
-            if parts.strip() and "(no speech)" not in parts.lower():
-                last_user = parts.strip()
+            p_clean = strip_transcript_prefixes(parts)
+            if p_clean and "(no speech)" not in p_clean.lower():
+                last_user = p_clean
+                extracted_user = True
             assistant_reply = ""
+
+    if not extracted_user and "begin your reply with one line" in last_user.lower():
+        last_user = "(spoken audio — see assistant confirmation below)"
 
     clause = _MODE_CLAUSES[current_mode]
     head_prompt = (

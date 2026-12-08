@@ -301,10 +301,11 @@
           <div class="study-field">
             <label for="studyParticipantGroup">Study Group</label>
             <select id="studyParticipantGroup" class="study-select">
+              <option value="pilot">Pilot Cohort (Dry Run)</option>
               <option value="calibration" selected>Calibration Cohort</option>
               <option value="validation">Validation Cohort</option>
             </select>
-            <span class="field-hint">One participant cannot belong to both groups</span>
+            <span class="field-hint">Pilot runs stay isolated; one participant cannot cross between calibration and validation</span>
           </div>
         </div>
 
@@ -329,8 +330,9 @@
                 <li><strong>1. Neutral Face:</strong> Relax facial muscles and look directly at screen.</li>
                 <li><strong>2. Brow Furrow:</strong> Knit eyebrows together (AU04 check).</li>
                 <li><strong>3. Eye Squint:</strong> Tighten lower eyelids (AU07 check).</li>
-                <li><strong>4. Lip Stretch / Smile:</strong> Stretch lips horizontally (AU20 check).</li>
-                <li><strong>5. Vocal Check:</strong> Say "One, two, three" aloud.</li>
+                <li><strong>4. Lip-Corner Depression:</strong> Pull mouth corners downward in a frown (AU15 check).</li>
+                <li><strong>5. Lip Stretch / Smile:</strong> Stretch lips horizontally (AU20 check).</li>
+                <li><strong>6. Vocal Check:</strong> Say "One, two, three" aloud.</li>
               </ol>
             </div>
 
@@ -611,7 +613,7 @@
     <div class="page-head-row">
       <h2 id="pageMainHeading" class="page-title">Live diagnostics</h2>
       <span class="on-device-pill"
-        title="Face, voice, and reasoning run locally. Research mode can contact an external service only when enabled.">
+        title="Facial, vocal, and wellness reasoning run locally. External research mode is blocked in strict-local builds and otherwise off by default.">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15">
           <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
           <polyline points="9 12 11 14 15 10" />

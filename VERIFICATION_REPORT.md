@@ -14,10 +14,11 @@
 This document serves as the primary empirical record for all operational parameters, latency budgets, resource allocations, and automated test suite outcomes for the Parlor project.
 
 ### Core Verification Status
-- **Test Suite Pass Rate (161 Collected Items / 29 Modules, 3 Consecutive Runs):** **`99.4%`** on Runs 1 & 3 (**159 passed, 1 failed, 1 skipped by design**; Run 3 saved in `evidence/pytest_full.log`), and **`98.8%`** on Run 2 (**158 passed, 2 failed, 1 skipped** due to non-deterministic live-model phrasing/tool flakes: `test_translation.py` 10/12 = `83.3%`, `test_transcription_stability.py` 8/9 = `88.9%`, `test_elapsed.py` 2/3 = `66.7%`; **`476 / 480` = `99.17%`** runnable passes overall).
+- **Test Suite Pass Rate (178 Collected Items / 30 Modules, 3 Consecutive Runs):** Across 3 consecutive post-fix runs against live `llama-server` (`177` runnable + `1` intentional skip `tests/test_conversation.py::test_thinking_pause_is_held`): **Run 1 (`pytest_run1.log`):** **`176 passed, 1 failed, 1 skipped`** (`595.24 s`, `test_translation.py::test_translation_does_not_hold_incomplete_speech`); **Run 2 (`pytest_run2.log`):** **`177 passed, 1 skipped`** (`561.62 s`, `0` failed); **Run 3 (`pytest_full.log`):** **`176 passed, 1 failed, 1 skipped`** (`587.67 s`, `test_transcription_stability.py::test_transcripts_stay_faithful_as_audio_accumulates`); aggregate = **`529 / 531` = `99.62%`** runnable passes overall (all `17/17` `tests/test_prepilot_contracts.py`, Study Mode, extraction, fusion, overlay, and UI contracts passed `3/3`; compared to prior `6b4efa8` baseline of `476 / 480` = `99.17%` across `161` items / `29` modules).
 - **Core Conversational Latency (TTFA, 30-Turn Alternating Benchmark):**
-  - **Loop OFF:** **`1.789s`** mean / **`1.593s`** p50 / **`2.755s`** p95 (95% CI: [1.626s, 1.968s], N=30 turns; evidence: `evidence/voice_ttfa_30_turns.csv`).
-  - **Loop ON Mitigated:** **`1.903s`** mean / **`1.588s`** p50 / **`3.716s`** p95 (95% CI: [1.575s, 2.262s], N=30 turns; mitigated via voice turn deferral; +0.114s concurrency cost).
+  - **Loop OFF:** **`1.920s`** mean / **`1.622s`** p50 / **`3.545s`** p95 (95% CI: [1.663s, 2.213s], N=30 turns; evidence: `evidence/voice_ttfa_summary.json`).
+  - **Loop ON Unmitigated:** **`1.739s`** mean / **`1.514s`** p50 / **`3.612s`** p95 (95% CI: [1.467s, 2.066s], N=30 turns).
+  - **Loop ON Mitigated:** **`1.774s`** mean / **`1.483s`** p50 / **`3.419s`** p95 (95% CI: [1.505s, 2.077s], N=30 turns; 95% CIs overlap across all three conditions — no distinguishable concurrency latency cost).
 - **Affective Reasoning Latency (SLM on GPU, N=30 Calls):** **`2.14s`** mean, **`2.23s`** p50, **`2.44s`** p95, **`2.45s`** max (margin $\pm 0.10\text{ s}$, 5.0s engineering window budget met with $2.56\text{s}$ safety margin; evidence: `evidence/wellness_slm_latency.csv`).
 - **Feature Extraction Latency (CPU, N=100 runs each):**
   - **Real Face (Normal Light):** **`3.97 ms`** mean / **`4.81 ms`** p95 (evidence: `evidence/facial_extraction_real.csv`).
@@ -34,23 +35,24 @@ This document serves as the primary empirical record for all operational paramet
 
 ## 2. Test Suite Execution & Coverage Audit
 
-The automated test suite (`.\.venv\Scripts\python.exe -m pytest`) was executed across all **29 test modules (161 collected items)** covering conversational, multimodal extraction, fusion, intervention, Study Mode integration, UI state/binding contracts, and failure-recovery subsystems (Run 3 saved in `evidence/pytest_full.log`; Runs 1–2 in `evidence/pytest_run1.log`, `evidence/pytest_run2.log`).
+The automated test suite (`.\.venv\Scripts\python.exe -m pytest`) was executed across all **30 test modules (178 collected items: 177 runnable + 1 skipped)** covering conversational, multimodal extraction, fusion, honest-failure/schema contracts, strict-local privacy lock, Study Mode integration, UI state/binding contracts, and failure-recovery subsystems (Run 3 saved in `evidence/pytest_full.log`; Runs 1–2 in `evidence/pytest_run1.log`, `evidence/pytest_run2.log`).
 
-### 2.1 Test Module Breakdown (161 Collected Items; Run 3 Saved in `evidence/pytest_full.log`)
+### 2.1 Test Module Breakdown (178 Collected Items; Run 3 Saved in `evidence/pytest_full.log`)
 
 | Test Module | Test Focus | Passed (Run 3) | Failed (3-Run Note) | Skipped | Status |
 |:---|:---|:---:|:---:|:---:|:---:|
 | `test_camera_states.py` | Camera state machine (live, off, denied, busy, autoplay) | 6 | 0 | 0 | **PASS** |
 | `test_diagnostics_redesign.py` | Live camera hero, 468 mesh overlay alignment, toggle, mute, end session | 3 | 0 | 0 | **PASS** |
+| `test_prepilot_contracts.py` | Honest SLM failure/schema validation (`-2`), truthful features/units, `PARLOR_STRICT_LOCAL=1` lock, Study `pilot` group/session pairing, tightened Pilot Gate (`95%/90%/<5%`), `StreamParser`/UI state checks | 17 | 0 | 0 | **PASS (3/3)** |
 | `test_study_live_integration.py` | Zero-mock real Facial/Vocal/SLM -> WS -> Study JSONL | 1 | 0 | 0 | **PASS** |
-| `test_study_and_ui_contracts.py` | EMA insufficient exclusion, `pilot_check`, baseline used flag, WS suppression, UI contracts | 6 | 0 | 0 | **PASS** |
+| `test_study_and_ui_contracts.py` | EMA insufficient exclusion, `pilot_check`, baseline used flag, WS suppression, UI contracts | 5 | 0 | 0 | **PASS** |
 | `test_study_playwright.py` | `[SIMULATED UI]` Strict QA block, telemetry-only Step 2, flow | 3 | 0 | 0 | **PASS** |
 | `test_ui_diagnostics.py` | Camera init stability, drawer toggle under load | 1 | 0 | 0 | **PASS** |
 | `test_ui_mic_mute.py` | DOM element warning state on audio track disable | 1 | 0 | 0 | **PASS** |
 | `test_conversation.py` | Turn completion, held audio, speech streaming, camera grounding | 13 | 0 | 1* | **PASS** |
 | `test_delegation.py` | Background reasoner delegation, concurrent chat, error recovery | 6 | 0 | 0 | **PASS** |
 | `test_demo_mode.py` | Labeled Demo mode telemetry isolation and triggers | 3 | 0 | 0 | **PASS** |
-| `test_elapsed.py` | Silence gap perception, coarse duration buckets, time-note prompts | 0 | 1 (Run 3 live phrasing flake; passed Runs 1–2) | 0 | **66.7% (2/3)** |
+| `test_elapsed.py` | Silence gap perception, coarse duration buckets, time-note prompts | 10 | 0 | 0 | **PASS (3/3)** |
 | `test_extraction_pipelines.py` | MediaPipe FaceMesh AUs, pose bounds, Librosa/SciPy vocal DSP, zero-signal | 8 | 0 | 0 | **PASS** |
 | `test_fusion.py` | Temporal feature fusion, baseline normalization, rolling prompt | 2 | 0 | 0 | **PASS** |
 | `test_history.py` | Context rotation, cache preservation, slot memory bounds | 13 | 0 | 0 | **PASS** |
@@ -66,10 +68,10 @@ The automated test suite (`.\.venv\Scripts\python.exe -m pytest`) was executed a
 | `test_stream_parser.py` | Markdown strip, imitation tag cuts, instruction echo protection | 18 | 0 | 0 | **PASS** |
 | `test_study_mode.py` | Consent, cohorts, StudyStorage sanitization, Pilot Gate, snapshots | 13 | 0 | 0 | **PASS** |
 | `test_timer.py` | Timer setting, cancellation, background alarm in all modes | 3 | 0 | 0 | **PASS** |
-| `test_transcription_stability.py`| Audio accumulator integrity, non-speech filtering | 3 | 0 (1/3 Run 2 non-speech tag leak) | 0 | **88.9% (8/9)** |
-| `test_translation.py` | Translation mode activation, non-answering restatement, spoken exit | 4 | 0 (Runs 1–2 spoken-exit flake) | 0 | **83.3% (10/12)** |
+| `test_transcription_stability.py`| Audio accumulator integrity, non-speech filtering | 2 | 1 (Run 3 turn 7 `capital_france: heard=None`; passed Runs 1–2) | 0 | **88.9% (8/9)** |
+| `test_translation.py` | Translation mode activation, non-answering restatement, spoken exit | 4 | 0 (Run 1 incomplete-speech fallback; passed Runs 2–3) | 0 | **91.7% (11/12)** |
 | `test_z_failure.py` | Mid-session `llama-server` crash recovery and client release | 1 | 0 | 0 | **PASS** |
-| **TOTAL** | **Full System Integration Suite (Run 3 / 3-Run Aggregate)** | **159** | **1 (Run 1: 1, Run 2: 2, Run 3: 1)** | **1** | **99.17% 3-Run (476/480)** |
+| **TOTAL** | **Full System Integration Suite (Run 3 / 3-Run Aggregate)** | **176** | **1 (Run 1: 1, Run 2: 0, Run 3: 1)** | **1** | **99.62% 3-Run (529/531)** |
 
 ### 2.2 Test Suite Evolution & Skipped Test Audit
 - **Why 42 Tests Previously Skipped:** In initial diagnostics, 42 E2E tests were skipped with WebSocket close code 1011 because `llama-server` was not yet installed on system PATH, and Gemma 4 E2B GGUF weights were not present locally. Following installation of llama.cpp b12015 with CUDA 12.4 and GGUF weight caching, all 42 E2E integration tests executed.
@@ -84,8 +86,8 @@ The automated test suite (`.\.venv\Scripts\python.exe -m pytest`) was executed a
 
 | Operation / Subsystem | Measured Duration (Empirical) | Engineering Budget | Evidence Log | Evaluation Status |
 |:---|:---:|:---:|:---|:---:|
-| **Conversational Turn TTFA (Loop OFF, 30 turns)** | **1.789 s** (mean) / **1.593 s** (p50) / **2.755 s** (p95) | — | `evidence/voice_ttfa_30_turns.csv` | Baseline Turn Latency |
-| **Conversational Turn TTFA (Loop ON Mitigated, 30 turns)** | **1.903 s** (mean) / **1.588 s** (p50) / **3.716 s** (p95) | $\le 2.00\text{ s}$ target | `evidence/voice_ttfa_30_turns.csv` | **+0.114s Concurrency Cost** |
+| **Conversational Turn TTFA (Loop OFF, 30 turns)** | **1.920 s** (mean) / **1.622 s** (p50) / **3.545 s** (p95) | — | `evidence/voice_ttfa_summary.json` | Baseline Turn Latency |
+| **Conversational Turn TTFA (Loop ON Mitigated, 30 turns)** | **1.774 s** (mean) / **1.483 s** (p50) / **3.419 s** (p95) | CIs overlap across conditions | `evidence/voice_ttfa_summary.json` | **No Distinguishable Cost** |
 | **Facial AU Extraction (Real Face, Normal Light)** | **3.97 ms** (mean) / **4.81 ms** (p95) | — | `evidence/facial_extraction_real.csv` | Active FaceMesh Tracking |
 | **Facial AU Extraction (Real Face, Dim Light 15%, Simulated)**| **4.39 ms** (mean) / **6.84 ms** (p95) | — | `evidence/facial_extraction_dim.csv` | Low-Light FaceMesh Tracking |
 | **Facial AU Extraction (Head Turned ~30°, Simulated)** | **4.69 ms** (mean) / **6.58 ms** (p95) | — | `evidence/facial_extraction_turned.csv` | Pose-Variant Tracking |
@@ -147,7 +149,7 @@ Continuous monitoring captured across real runtime execution (evidence: `evidenc
    - Network socket telemetry (`netstat -ano`) audited in `evidence/netstat_outbound.txt`.
    - All server and LLM sockets strictly bind to loopback interface `127.0.0.1` (`127.0.0.1:8000` for FastAPI and `127.0.0.1:8081` for `llama-server`).
    - Outbound remote network transmission during runtime: **`0.00 KB`** (zero external telemetry or remote cloud calls).
-   - System network characterization: The system operates with no outbound network traffic during standard operation; model weights are downloaded once during initial setup; the optional research mode is the only feature capable of making external API calls.
+   - System network characterization: Under default `PARLOR_STRICT_LOCAL=1` (`src/parlor/reasoner.py:44`, `src/parlor/server.py:742,1050`), outbound research API calls are server-side blocked and UI toggle disabled (`evidence/strict_local_privacy_audit.json`: `0` trap HTTP calls, `0` non-local browser requests). Model weights are downloaded once during initial setup; the optional research mode code path can make external API calls only when explicitly unlocked via `PARLOR_STRICT_LOCAL=0` and `GEMINI_API_KEY`.
 2. **Vendored Client-Side Assets:**  
    - Silero VAD (`ort.js`, `silero_vad.onnx`, `vad.worklet.bundle.min.js`) vendored locally under `src/parlor/web/static/vad/`. Zero external CDN calls (`cdn.jsdelivr.net` removed).
 3. **Data Ephemerality:**  

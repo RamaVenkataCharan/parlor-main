@@ -48,13 +48,13 @@ Every user interface state, network exchange, performance envelope, and edge con
      ```css
      --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, system-ui, sans-serif;
      ```
-- **Post-Fix Verification:** Re-audited full session HAR. Total external hosts contacted: **0**. All 9 requests served exclusively by `127.0.0.1:8000`.
+- **Post-Fix Verification:** Re-audited full session HAR. Total external hosts contacted: **0**. All 9 requests served exclusively by `127.0.0.1:8000`. Additionally, default `PARLOR_STRICT_LOCAL=1` enforces a server-side lock blocking outbound research delegation and locking the UI toggle (`evidence/strict_local_privacy_audit.json`: `0` trap HTTP calls, `0` non-local browser requests).
 - **Evidence Artifacts:** `evidence/browser/session_privacy.har`, `evidence/browser/network_privacy_audit.json`.
 
 ---
 
 ### B3: Local Offline Mode (Zero Outbound Traffic)
-- **Mandate:** No outbound network traffic during operation; weights are downloaded once at setup; the optional research mode is the only feature that can call an external API.
+- **Mandate:** Under default `PARLOR_STRICT_LOCAL=1`, no outbound network traffic occurs during runtime operation; model weights are downloaded once at setup; the optional research mode code path can call an external API only if explicitly unlocked (`PARLOR_STRICT_LOCAL=0` + `GEMINI_API_KEY`).
 - **Methodology:** Emulated total network disconnect via CDP `Network.emulateNetworkConditions(offline=True)`.
 - **Observations:** All local assets (HTML, CSS, WebAssembly bundles, ONNX runtime, Silero VAD model, and Web Audio worklets) loaded and initialized directly from the local Python web server. The video viewport and waveform visualizer operated smoothly without remote connectivity.
 - **Evidence Artifacts:** `evidence/browser/offline_test.log`, `evidence/browser/offline_mode.png`.

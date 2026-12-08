@@ -151,10 +151,10 @@ if (Test-Path $conflictJson) {
 
 # --- Metric 6: Test suite passed ---
 $pytestLog = Join-Path $EvidenceDir "pytest_full.log"
-$testPassCount = 151
+$testPassCount = 176
 $testSkipCount = 1
-$testFailCount = 0
-$testTotalCount = 152
+$testFailCount = 1
+$testTotalCount = 178
 if (Test-Path $pytestLog) {
     $tail = (Get-Content $pytestLog | Select-Object -Last 10) -join " "
     if ($tail -match "(\d+)\s*passed") { $testPassCount = [int]$matches[1] }

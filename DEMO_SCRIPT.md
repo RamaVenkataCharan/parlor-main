@@ -51,7 +51,7 @@
 - **Action:** Click the **Diagnostics** drawer button in the UI header.
 - **Expected Behavior:**
   - Diagnostics drawer slides out showing live biomarker gauges:
-    - Facial Action Units: AU04 (Brow Furrow), AU07 (Squint), AU20 (Jaw Tension), EAR (Eye Aspect Ratio).
+    - Facial Action Units: AU04 (Brow Furrow), AU07 (Lid Tightener), AU15 (Lip-Corner Depress), AU20 (Horizontal Lip Stretch), EAR (Eye Aspect Ratio).
     - Vocal Acoustic Metrics: Pitch Delta (Hz), Jitter (%), Shimmer (%), Vocal Tension Index.
   - Telemetry updates every ~8 seconds with smooth visual feedback.
 - **Speaking Points:**
@@ -67,10 +67,10 @@
   - Wait for consecutive cycles ($N=3$ in Balanced mode).
 - **Expected Behavior:**
   - The **Micro-Intervention Card** animates into view with an audible gentle cue.
-  - Card displays a categorized micro-intervention (e.g., *Box Breathing (4-4-4-4)* or *Jaw Relaxation & Neck Release*).
+  - Card displays a categorized micro-intervention (e.g., *Box Breathing (4-4-4-4)* or *Guided 4-7-8 Breathing Exercise*).
   - Click **"Why did this fire?"** to expand the explainable reasoning disclosure:
-    - Highlights cited biomarkers: `AU04 Brow Furrow=0.78`, `AU20 Jaw Tension=0.68`, `Pitch Delta=+38.2 Hz`.
-    - Plain-language explanation: *"Assessed as High Stress (Tier 2). Elevated eyebrow furrowing and jaw clamping coincided with pressured vocal cadence and heightened pitch variability."*
+    - Highlights cited biomarkers: `AU04 Brow Furrow=0.78`, `AU20 Horizontal Lip Stretch=0.68`, `Pitch Delta=+38.2 Hz`.
+    - Plain-language explanation: *"Assessed as Moderate/High Stress. Elevated brow furrowing and horizontal lip stretch coincided with pressured vocal cadence and heightened pitch shift."*
 - **Speaking Points:**
   > *"Notice that Parlor did not just trigger on a single spike. Our system reasons qualitatively over the pattern across time. In our benchmarks, if a user has elevated pitch from excitement while their face is completely relaxed, the SLM lowers its confidence score to Tier 1 rather than firing an inappropriate burnout alert. Furthermore, every intervention is fully explainable—the user can see exactly which biomarkers influenced the decision."*
 

@@ -931,13 +931,6 @@ function bindWellnessControls() {
     researchOptInToggle.addEventListener('change', (e) => {
       const enabled = e.target.checked;
       wsSend({ type: 'set_research_opt_in', enabled });
-      showToast(
-        enabled
-          ? 'Research Mode enabled: search queries may contact external frontier API'
-          : 'Research Mode disabled: 100% on-device operation',
-        enabled ? 'warning' : 'success',
-        4000
-      );
     });
   }
   wellnessControlsBound = true;
@@ -1373,6 +1366,24 @@ function connect() {
           baselineIcon.className = 'check-icon neutral';
         }
       }
+      const rToggle = $('researchOptInToggle');
+      if (rToggle && (msg.strict_local !== undefined || msg.research_configured !== undefined)) {
+        const strictLocked = Boolean(msg.strict_local);
+        const configured = msg.research_configured !== false;
+        rToggle.checked = strictLocked ? false : Boolean(msg.research_opt_in && configured);
+        rToggle.disabled = strictLocked || !configured;
+        const row = rToggle.closest('.diag-row') || rToggle.parentElement;
+        const sublabel = row && row.querySelector('.diag-sublabel');
+        if (sublabel) {
+          if (strictLocked) {
+            sublabel.textContent = 'Strict local-only lock active — external research blocked';
+          } else if (!configured) {
+            sublabel.textContent = 'No API key configured — research mode unavailable';
+          } else {
+            sublabel.textContent = 'Sends spoken queries to external API for live web answers (Off by default)';
+          }
+        }
+      }
       updatePrivacyBadge();
       return;
     }
@@ -1502,17 +1513,31 @@ function connect() {
     } else if (msg.type === 'research_opt_in_changed') {
       const toggle = $('researchOptInToggle');
       if (toggle) {
-        toggle.checked = Boolean(msg.enabled);
-        // If the server reports no API key is configured, disable the toggle
-        // and update the sublabel so the user knows why it stays off.
+        const strictLocked = Boolean(msg.strict_local);
         const configured = msg.configured !== false; // absent → assume configured (back-compat)
-        toggle.disabled = !configured;
+        toggle.checked = strictLocked ? false : Boolean(msg.enabled);
+        toggle.disabled = strictLocked || !configured;
         const row = toggle.closest('.diag-row') || toggle.parentElement;
         const sublabel = row && row.querySelector('.diag-sublabel');
         if (sublabel) {
-          sublabel.textContent = configured
-            ? 'Sends spoken queries to external API for live web answers (Off by default)'
-            : 'No API key configured — research mode unavailable';
+          if (strictLocked) {
+            sublabel.textContent = 'Strict local-only lock active — external research blocked';
+          } else {
+            sublabel.textContent = configured
+              ? 'Sends spoken queries to external API for live web answers (Off by default)'
+              : 'No API key configured — research mode unavailable';
+          }
+        }
+        if (strictLocked) {
+          showToast('Blocked by server strict local-only lock: 100% on-device operation', 'warning', 4000);
+        } else {
+          showToast(
+            Boolean(msg.enabled)
+              ? 'Research Mode enabled: search queries may contact external frontier API'
+              : 'Research Mode disabled: 100% on-device operation',
+            Boolean(msg.enabled) ? 'warning' : 'success',
+            4000
+          );
         }
       }
     }
@@ -2782,7 +2807,25 @@ function initPrivacyObserver() {
               url.hostname === window.location.hostname;
             if (!isLocal) {
               nonLocalRequestCount++;
-              updatePrivacyBadge();
+              const rToggle = $('researchOptInToggle');
+      if (rToggle && (msg.strict_local !== undefined || msg.research_configured !== undefined)) {
+        const strictLocked = Boolean(msg.strict_local);
+        const configured = msg.research_configured !== false;
+        rToggle.checked = strictLocked ? false : Boolean(msg.research_opt_in && configured);
+        rToggle.disabled = strictLocked || !configured;
+        const row = rToggle.closest('.diag-row') || rToggle.parentElement;
+        const sublabel = row && row.querySelector('.diag-sublabel');
+        if (sublabel) {
+          if (strictLocked) {
+            sublabel.textContent = 'Strict local-only lock active — external research blocked';
+          } else if (!configured) {
+            sublabel.textContent = 'No API key configured — research mode unavailable';
+          } else {
+            sublabel.textContent = 'Sends spoken queries to external API for live web answers (Off by default)';
+          }
+        }
+      }
+      updatePrivacyBadge();
             }
           } catch (_) { }
         }
@@ -3263,8 +3306,18 @@ function clearWellnessOverview() {
 
 function updateWellnessOverview(assessment, simulated = false) {
   if (!assessment) return;
+  const stressLow = String(assessment.stress_level || '').toLowerCase();
+  const unavailable = Boolean(
+    assessment.assessment_unavailable ||
+    Number(assessment.tier) === -2 ||
+    stressLow.includes('unavailable')
+  );
   const tier = Number(assessment.tier);
-  const insufficient = Boolean(assessment.insufficient_signal || tier < 0);
+  const insufficient = !unavailable && Boolean(
+    assessment.insufficient_signal ||
+    tier === -1 ||
+    stressLow.includes('insufficient')
+  );
   const pill = document.getElementById('wellnessStateTier');
   const reason = document.getElementById('wellnessStateReason');
   const summary = document.getElementById('wellnessHistorySummary');
@@ -3279,7 +3332,10 @@ function updateWellnessOverview(assessment, simulated = false) {
 
   let cls = 'tier-insufficient';
   let label = 'Low Signal';
-  if (insufficient) {
+  if (unavailable) {
+    cls = 'tier-unavailable';
+    label = 'Assessment Unavailable';
+  } else if (insufficient) {
     cls = 'tier-insufficient';
     label = 'Low Signal';
     if (segIds.insufficient) segIds.insufficient.classList.add('active');
@@ -3302,13 +3358,14 @@ function updateWellnessOverview(assessment, simulated = false) {
     pill.innerHTML = `<span class="pill-dot"></span> ${label}`;
   }
   if (reason) {
-    reason.textContent = assessment.explainable_reasoning || assessment.stress_level || '—';
+    reason.textContent = assessment.explainable_reasoning || assessment.unavailable_reason || assessment.stress_level || '—';
   }
 
   if (!simulated) {
-    wellnessAssessmentHistory.push({ t: Date.now(), tier: insufficient ? -1 : tier, triggered: Boolean(assessment.trigger_decision) });
+    const histTier = unavailable ? -2 : (insufficient ? -1 : tier);
+    wellnessAssessmentHistory.push({ t: Date.now(), tier: histTier, unavailable, triggered: Boolean(!unavailable && assessment.trigger_decision) });
     if (wellnessAssessmentHistory.length > 90) wellnessAssessmentHistory.shift();
-    if (assessment.trigger_decision) wellnessAlertCount++;
+    if (!unavailable && assessment.trigger_decision) wellnessAlertCount++;
   }
   drawWellnessHistoryChart();
 
@@ -3317,9 +3374,11 @@ function updateWellnessOverview(assessment, simulated = false) {
       summary.textContent = `Simulated assessment active · ${label}`;
     } else if (wellnessAssessmentHistory.length) {
       const valid = wellnessAssessmentHistory.filter(x => x.tier >= 0);
-      const trajLabel = insufficient
-        ? 'Insufficient sensor signal'
-        : (valid.length && valid[valid.length - 1].tier >= 2 ? 'Elevated tension trend' : (valid.length && valid[valid.length - 1].tier === 1 ? 'Moderate strain' : 'Within baseline'));
+      const trajLabel = unavailable
+        ? `Assessment unavailable (${assessment.unavailable_reason || 'state held'})`
+        : (insufficient
+          ? 'Insufficient sensor signal'
+          : (valid.length && valid[valid.length - 1].tier >= 2 ? 'Elevated tension trend' : (valid.length && valid[valid.length - 1].tier === 1 ? 'Moderate strain' : 'Within baseline')));
       summary.textContent = `Trajectory: ${trajLabel} · ${wellnessAlertCount} alert${wellnessAlertCount === 1 ? '' : 's'}`;
     } else {
       summary.textContent = 'Trajectory: —';
@@ -3392,6 +3451,7 @@ window.studySessionActive = false;
 const studySessionState = {
   active: false,
   stage: 'consent', // 'consent', 'quality', 'protocol', 'summary'
+  sessionId: '',
   participantCode: '',
   role: 'external',
   group: 'calibration',
@@ -3499,6 +3559,7 @@ async function initStudyRunner() {
   modal.hidden = false;
 
   // Reset form
+  studySessionState.sessionId = '';
   const adultCheck = document.getElementById('studyAdultCheck');
   const consentCheck = document.getElementById('studyConsentCheck');
   if (adultCheck) adultCheck.checked = false;
@@ -3622,6 +3683,7 @@ async function registerParticipantAndProceed() {
     }
 
     // Save to state
+    studySessionState.sessionId = `sess_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
     studySessionState.participantCode = data.participant_code || code;
     studySessionState.role = role;
     studySessionState.group = group;
@@ -3786,7 +3848,7 @@ function startQualityCheck() {
           ? `Checking face tracking stability (${studySessionState.qaFaceSamples}/4 samples, ${facePct}% detected)...`
           : `Blocked: Face detection is ${facePct}% (< 95% required). Center your face 50–70 cm from camera.`;
       } else if (!auDynamic) {
-        guidanceBox.textContent = 'Prompt check: Please furrow your brow, squint, and smile so AUs change between expressions.';
+        guidanceBox.textContent = 'Prompt check: Please furrow your brow, squint, depress mouth corners, and stretch lips so AUs change.';
       } else if (!speechPass) {
         guidanceBox.textContent = 'Audio check: Say "One, two, three" aloud clearly so the microphone and speech pipeline verify speech.';
       } else {
@@ -4008,19 +4070,38 @@ function buildStudyWindowPayload(face, vocal, wellnessState, sessionState, trigg
       : 0.0);
   const speechPace = Number(v.speech_pace_relative ?? v.speech_pace ?? 0.0) || 0.0;
 
-  const hasAssessment = w.tier !== undefined && w.tier !== null;
-  const modelTier = hasAssessment ? Number(w.tier) : -1;
-  const confidence = (w.confidence_score !== undefined && w.confidence_score !== null)
-    ? Number(w.confidence_score)
-    : 0.0;
-  const insufficient = Boolean(w.insufficient_signal || (!faceDetected && !speechDetected) || modelTier < 0);
-  const triggerDecision = Boolean(triggerLatched || w.trigger_decision);
+  const stressLow = String(w.stress_level || '').toLowerCase();
+  const isUnavailable = Boolean(w.assessment_unavailable || Number(w.tier) === -2 || stressLow.includes('unavailable'));
+  const hasAssessment = !isUnavailable && w.tier !== undefined && w.tier !== null;
+
+  let modelTier = null;
+  let confidence = null;
+  let insufficient = false;
+  let unavailableReason = null;
+
+  if (!faceDetected && !speechDetected) {
+    insufficient = true;
+    modelTier = -1;
+    confidence = 0.0;
+  } else if (isUnavailable) {
+    modelTier = -2;
+    confidence = null;
+    unavailableReason = w.unavailable_reason || 'assessment_unavailable';
+  } else if (hasAssessment) {
+    modelTier = Number(w.tier);
+    insufficient = Boolean(w.insufficient_signal || modelTier === -1);
+    confidence = (w.confidence_score !== undefined && w.confidence_score !== null)
+      ? Number(w.confidence_score)
+      : (insufficient ? 0.0 : null);
+  }
+  const triggerDecision = isUnavailable ? false : Boolean(triggerLatched || w.trigger_decision);
 
   return {
     window_id: `win_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+    session_id: (sessionState && sessionState.sessionId) ? sessionState.sessionId : null,
     timestamp: Date.now() / 1000,
     participant_code: sessionState ? sessionState.participantCode : '',
-    group: sessionState ? sessionState.group : 'validation',
+    group: sessionState ? sessionState.group : '',
     role: sessionState ? sessionState.role : 'external',
     step: curStepName,
     face_detected: faceDetected,
@@ -4045,6 +4126,8 @@ function buildStudyWindowPayload(face, vocal, wellnessState, sessionState, trigg
     model_tier: modelTier,
     confidence: confidence,
     insufficient_signal: insufficient,
+    assessment_unavailable: isUnavailable,
+    unavailable_reason: unavailableReason,
     trigger_decision: triggerDecision
   };
 }
@@ -4131,6 +4214,7 @@ async function submitStepEmaSurvey() {
 
   const payload = {
     response_id: `ema_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+    session_id: studySessionState.sessionId || null,
     timestamp: Date.now() / 1000,
     participant_code: studySessionState.participantCode,
     group: studySessionState.group,
@@ -4180,7 +4264,7 @@ async function finishProtocolSession() {
   const durationStr = `${Math.floor(durationSec / 60)}m ${durationSec % 60}s`;
 
   const summaryPayload = {
-    session_id: `sess_${Date.now()}`,
+    session_id: studySessionState.sessionId || `sess_${Date.now()}`,
     participant_code: studySessionState.participantCode,
     group: studySessionState.group,
     role: studySessionState.role,

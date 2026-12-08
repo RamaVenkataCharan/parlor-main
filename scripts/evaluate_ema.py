@@ -24,115 +24,404 @@ DEFAULT_EMA_DATA_PATH = ROOT / "shared_state" / "ema_records.json"
 DEFAULT_STUDY_DIR = ROOT / "study_data"
 
 
-def load_dataset(target_path: Path) -> Tuple[List[Dict[str, Any]], str]:
-    """Loads records from either study_data JSONL files or legacy JSON file."""
-    # 1. If pointing to a study_data dir or jsonl file
+def _new_audit_counts() -> Dict[str, int]:
+    return {
+        "total_raw_ema": 0,
+        "admitted": 0,
+        "excluded_pilot": 0,
+        "excluded_calibration": 0,
+        "excluded_test_synthetic": 0,
+        "excluded_withdrawn": 0,
+        "excluded_unregistered": 0,
+        "excluded_unknown_group": 0,
+        "excluded_missing_consent": 0,
+        "excluded_minor": 0,
+        "excluded_overlap": 0,
+        "excluded_missing_metadata": 0,
+        "excluded_missing_scores": 0,
+        "excluded_insufficient_signal": 0,
+        "excluded_assessment_unavailable": 0,
+        "excluded_missing_assessment": 0,
+    }
+
+
+def _extract_gt_tier(rec: Dict[str, Any]) -> Tuple[bool, int | None, str]:
+    """Validate ground-truth EMA score strictly without inventing defaults."""
+    if "mapped_tier" in rec and rec["mapped_tier"] is not None:
+        mt = rec["mapped_tier"]
+        if isinstance(mt, bool) or not isinstance(mt, (int, float)) or int(mt) != float(mt) or int(mt) not in (0, 1, 2):
+            return False, None, "invalid_mapped_tier"
+        return True, int(mt), ""
+
+    if "ground_truth_tier" in rec and rec["ground_truth_tier"] is not None:
+        gt = rec["ground_truth_tier"]
+        if isinstance(gt, bool) or not isinstance(gt, (int, float)) or int(gt) != float(gt) or int(gt) not in (0, 1, 2):
+            return False, None, "invalid_ground_truth_tier"
+        return True, int(gt), ""
+
+    q1 = rec.get("q1_emotional_tension")
+    q2 = rec.get("q2_perceived_demand")
+    q3 = rec.get("q3_somatic_symptoms")
+    for q in (q1, q2, q3):
+        if q is None or isinstance(q, bool) or not isinstance(q, (int, float)) or int(q) != float(q) or int(q) < 1 or int(q) > 5:
+            return False, None, "missing_or_invalid_ema_scores"
+
+    comp = int(q1) + int(q2) + int(q3)
+    return True, (0 if comp <= 5 else (1 if comp <= 10 else 2)), ""
+
+
+def _valid_timestamp(ts: Any) -> bool:
+    return ts is not None and not isinstance(ts, bool) and isinstance(ts, (int, float)) and np.isfinite(float(ts)) and float(ts) >= 0.0
+
+
+def load_dataset_with_audit(target_path: Path) -> Tuple[List[Dict[str, Any]], str, Dict[str, int]]:
+    """Loads eligible validation records strictly across JSONL and JSON paths, tracking exact exclusions."""
+    audit = _new_audit_counts()
+
+    # 1. Study directory or JSONL files
     if target_path.is_dir() or target_path.suffix == ".jsonl" or (not target_path.exists() and DEFAULT_STUDY_DIR.exists()):
         study_dir = target_path if target_path.is_dir() else (target_path.parent if target_path.suffix == ".jsonl" else DEFAULT_STUDY_DIR)
         ema_file = study_dir / "ema_responses.jsonl"
         win_file = study_dir / "observation_windows.jsonl"
+        sess_file = study_dir / "study_sessions.jsonl"
         registry_file = study_dir / "participants_registry.json"
 
         if not ema_file.exists():
-            return [], f"No study EMA responses found at {ema_file}"
+            return [], f"No study EMA responses found at {ema_file}", audit
 
-        # Load registry for roles and consent if present
         registry: Dict[str, Dict[str, Any]] = {}
         if registry_file.exists():
             try:
                 with open(registry_file, "r", encoding="utf-8") as rf:
-                    registry = json.load(rf)
+                    registry = {str(k).strip().upper(): v for k, v in json.load(rf).items()}
             except Exception:
-                pass
+                registry = {}
 
-        # Load windows indexed by (participant_code, step)
-        windows_by_pair: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
+        # Load windows & detect group memberships across registry, windows, sessions, and EMAs
+        raw_windows: List[Dict[str, Any]] = []
+        groups_by_participant: Dict[str, set] = {}
+        for p_key, reg_entry in registry.items():
+            g = str(reg_entry.get("group") or "").strip().lower()
+            if g in ("pilot", "calibration", "validation"):
+                groups_by_participant.setdefault(p_key, set()).add(g)
+
         if win_file.exists():
             with open(win_file, "r", encoding="utf-8") as wf:
                 for line in wf:
-                    if line.strip():
-                        try:
-                            w = json.loads(line)
-                            p = str(w.get("participant_code", "")).upper()
-                            s = str(w.get("step", "")).lower()
-                            windows_by_pair.setdefault((p, s), []).append(w)
-                        except Exception:
-                            pass
+                    if not line.strip():
+                        continue
+                    try:
+                        w = json.loads(line)
+                    except Exception:
+                        continue
+                    raw_windows.append(w)
+                    p = str(w.get("participant_code") or "").strip().upper()
+                    g = str(w.get("group") or "").strip().lower()
+                    if p and g in ("pilot", "calibration", "validation"):
+                        groups_by_participant.setdefault(p, set()).add(g)
 
-        # Load EMA records
-        paired_records: List[Dict[str, Any]] = []
+        if sess_file.exists():
+            with open(sess_file, "r", encoding="utf-8") as sf:
+                for line in sf:
+                    if not line.strip():
+                        continue
+                    try:
+                        s_rec = json.loads(line)
+                        p = str(s_rec.get("participant_code") or "").strip().upper()
+                        g = str(s_rec.get("group") or "").strip().lower()
+                        if p and g in ("pilot", "calibration", "validation"):
+                            groups_by_participant.setdefault(p, set()).add(g)
+                    except Exception:
+                        pass
+
+        raw_emas: List[Tuple[int, Dict[str, Any]]] = []
         with open(ema_file, "r", encoding="utf-8") as ef:
             for idx, line in enumerate(ef):
                 if not line.strip():
                     continue
+                audit["total_raw_ema"] += 1
                 try:
                     ema = json.loads(line)
-                    p_code = str(ema.get("participant_code", "")).upper()
-                    st = str(ema.get("step", "")).lower()
-                    reg = registry.get(p_code, {})
-
-                    # Determine group & role
-                    grp = str(ema.get("group", reg.get("group", "validation"))).lower()
-                    role = str(ema.get("role", reg.get("role", "external"))).lower()
-                    consent = bool(ema.get("consent_given", reg.get("consent_given", True)))
-                    is_adult = bool(ema.get("is_adult", reg.get("is_adult", True)))
-
-                    # EXCLUDE CALIBRATION COHORT: calibration participants are excluded from validation
-                    if grp == "calibration":
-                        continue
-
-                    # Ground truth tier
-                    gt_tier = ema.get("mapped_tier")
-                    if gt_tier is None:
-                        comp = int(ema.get("q1_emotional_tension", 1)) + int(ema.get("q2_perceived_demand", 1)) + int(ema.get("q3_somatic_symptoms", 1))
-                        gt_tier = 0 if comp <= 5 else (1 if comp <= 10 else 2)
-
-                    # Match with system tier from observation windows (exclude insufficient_signal / tier < 0)
-                    pair_wins = windows_by_pair.get((p_code, st), [])
-                    valid_tiers = [
-                        int(w["model_tier"])
-                        for w in pair_wins
-                        if not bool(w.get("insufficient_signal", False))
-                        and w.get("model_tier") is not None
-                        and int(w.get("model_tier", -1)) >= 0
-                    ]
-                    if valid_tiers:
-                        pred_tier = int(np.round(np.mean(valid_tiers)))
-                        stress_lvl = f"Tier {pred_tier}"
-                    else:
-                        pred_tier = -1
-                        stress_lvl = "insufficient signal"
-
-                    paired_records.append({
-                        "record_id": ema.get("response_id", f"ema_{idx}"),
-                        "participant_id": p_code,
-                        "timestamp": ema.get("timestamp", 0),
-                        "consent_given": consent,
-                        "is_adult": is_adult,
-                        "ground_truth_tier": gt_tier,
-                        "group": grp,
-                        "is_developer": (role == "team"),
-                        "system_assessment": {
-                            "tier": pred_tier,
-                            "stress_level": stress_lvl
-                        }
-                    })
                 except Exception:
+                    audit["excluded_missing_metadata"] += 1
                     continue
+                p = str(ema.get("participant_code") or "").strip().upper()
+                g = str(ema.get("group") or "").strip().lower()
+                if p and g in ("pilot", "calibration", "validation"):
+                    groups_by_participant.setdefault(p, set()).add(g)
+                raw_emas.append((idx, ema))
 
-        return paired_records, f"Loaded {len(paired_records)} validation records from {study_dir}"
+        overlapping_participants = {p for p, gs in groups_by_participant.items() if len(gs) > 1}
 
-    # 2. Legacy JSON file
+        # Index windows by (participant_code, step) excluding test/synthetic/withdrawn rows
+        windows_by_pair: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
+        for w in raw_windows:
+            if w.get("is_simulated") is True or w.get("is_test") is True or w.get("synthetic") is True or w.get("withdrawn") is True:
+                continue
+            w_grp = str(w.get("group") or "").strip().lower()
+            if w_grp and w_grp != "validation":
+                continue
+            p = str(w.get("participant_code") or "").strip().upper()
+            s = str(w.get("step") or "").strip().lower()
+            if p and s:
+                windows_by_pair.setdefault((p, s), []).append(w)
+
+        # Track chronological EMA timestamps per (participant_code, session_id) for preceding-window bounds
+        sorted_emas = sorted(
+            raw_emas,
+            key=lambda item: float(item[1]["timestamp"]) if _valid_timestamp(item[1].get("timestamp")) else float("inf"),
+        )
+        last_ema_ts_by_session: Dict[Tuple[str, str], float] = {}
+
+        paired_records: List[Dict[str, Any]] = []
+        for idx, ema in sorted_emas:
+            p_code = str(ema.get("participant_code") or "").strip().upper()
+            st = str(ema.get("step") or "").strip().lower()
+            ts = ema.get("timestamp")
+            if not p_code or not st or not _valid_timestamp(ts):
+                audit["excluded_missing_metadata"] += 1
+                continue
+            ema_ts = float(ts)
+            ema_sid = str(ema.get("session_id") or "").strip()
+
+            if ema.get("withdrawn") is True:
+                audit["excluded_withdrawn"] += 1
+                continue
+            if ema.get("is_simulated") is True or ema.get("is_test") is True or ema.get("synthetic") is True:
+                audit["excluded_test_synthetic"] += 1
+                continue
+            if p_code not in registry:
+                audit["excluded_unregistered"] += 1
+                continue
+
+            reg = registry[p_code]
+            if reg.get("withdrawn") is True:
+                audit["excluded_withdrawn"] += 1
+                continue
+            if reg.get("is_simulated") is True or reg.get("is_test") is True or reg.get("synthetic") is True:
+                audit["excluded_test_synthetic"] += 1
+                continue
+            if p_code in overlapping_participants:
+                audit["excluded_overlap"] += 1
+                continue
+
+            ema_grp = str(ema.get("group") or "").strip().lower()
+            reg_grp = str(reg.get("group") or "").strip().lower()
+            if ema_grp and reg_grp and ema_grp != reg_grp:
+                audit["excluded_overlap"] += 1
+                continue
+            grp = ema_grp or reg_grp
+            if grp == "pilot":
+                audit["excluded_pilot"] += 1
+                continue
+            if grp == "calibration":
+                audit["excluded_calibration"] += 1
+                continue
+            if grp in ("test", "synthetic", "demo"):
+                audit["excluded_test_synthetic"] += 1
+                continue
+            if grp != "validation":
+                audit["excluded_unknown_group"] += 1
+                continue
+
+            adult_ok = (reg.get("is_adult") is True) and (ema.get("is_adult") is None or ema.get("is_adult") is True)
+            if not adult_ok:
+                audit["excluded_minor"] += 1
+                continue
+            consent_ok = (reg.get("consent_given") is True) and (ema.get("consent_given") is None or ema.get("consent_given") is True)
+            if not consent_ok:
+                audit["excluded_missing_consent"] += 1
+                continue
+
+            score_ok, gt_tier, _ = _extract_gt_tier(ema)
+            if not score_ok or gt_tier is None:
+                audit["excluded_missing_scores"] += 1
+                continue
+
+            role = str(ema.get("role") if ema.get("role") is not None else (reg.get("role") or "external")).strip().lower()
+            if role not in ("team", "external"):
+                role = "external"
+
+            sess_key = (p_code, ema_sid)
+            prev_ts = last_ema_ts_by_session.get(sess_key)
+            last_ema_ts_by_session[sess_key] = ema_ts
+
+            # Pair exclusively within matching (participant_code, session_id, step) and preceding window (prev_ts < w_ts <= ema_ts)
+            pair_wins: List[Dict[str, Any]] = []
+            for w in windows_by_pair.get((p_code, st), []):
+                w_sid = str(w.get("session_id") or "").strip()
+                if ema_sid:
+                    if w_sid != ema_sid:
+                        continue
+                elif w_sid:
+                    continue
+                w_ts_raw = w.get("timestamp")
+                if not _valid_timestamp(w_ts_raw):
+                    continue
+                w_ts = float(w_ts_raw)
+                if w_ts > ema_ts:
+                    continue
+                if prev_ts is not None and w_ts <= prev_ts:
+                    continue
+                pair_wins.append(w)
+
+            valid_tiers: List[int] = []
+            has_unavailable = False
+            has_insufficient = False
+            for w in pair_wins:
+                t_raw = w.get("model_tier")
+                s_low = str(w.get("stress_level") or "").lower()
+                is_unavail = bool(w.get("assessment_unavailable", False)) or t_raw == -2 or "unavailable" in s_low
+                is_insuff = bool(w.get("insufficient_signal", False)) or t_raw == -1 or "insufficient" in s_low
+                if is_unavail:
+                    has_unavailable = True
+                    continue
+                if is_insuff:
+                    has_insufficient = True
+                    continue
+                if t_raw is not None and not isinstance(t_raw, bool) and isinstance(t_raw, (int, float)) and int(t_raw) in (0, 1, 2):
+                    valid_tiers.append(int(t_raw))
+
+            if valid_tiers:
+                pred_tier: int | None = int(np.round(np.mean(valid_tiers)))
+                stress_lvl = f"Tier {pred_tier}"
+            elif has_unavailable:
+                pred_tier = -2
+                stress_lvl = "assessment unavailable"
+            elif has_insufficient:
+                pred_tier = -1
+                stress_lvl = "insufficient signal"
+            else:
+                pred_tier = None
+                stress_lvl = "missing assessment"
+
+            audit["admitted"] += 1
+            paired_records.append({
+                "record_id": ema.get("response_id", f"ema_{idx}"),
+                "participant_id": p_code,
+                "session_id": ema_sid or None,
+                "timestamp": ema_ts,
+                "consent_given": True,
+                "is_adult": True,
+                "ground_truth_tier": gt_tier,
+                "group": grp,
+                "is_developer": (role == "team"),
+                "system_assessment": {
+                    "tier": pred_tier,
+                    "stress_level": stress_lvl,
+                    "assessment_unavailable": (pred_tier == -2),
+                },
+            })
+
+        return paired_records, f"Loaded {len(paired_records)} eligible validation records from {study_dir}", audit
+
+    # 2. Legacy JSON file — apply the same strict eligibility filters without permissive defaults
     if target_path.exists():
         with open(target_path, "r", encoding="utf-8") as f:
             try:
                 raw_records = json.load(f)
-                filtered = [r for r in raw_records if str(r.get("group", "validation")).lower() != "calibration"]
-                return filtered, f"Loaded {len(filtered)} records from {target_path}"
             except Exception as e:
-                return [], f"Failed reading JSON from {target_path}: {e}"
+                return [], f"Failed reading JSON from {target_path}: {e}", audit
 
-    return [], f"File not found: {target_path}"
+        if not isinstance(raw_records, list):
+            return [], f"Invalid JSON format in {target_path}: expected array", audit
+
+        # Also reconcile against adjacent participants_registry.json if present
+        adj_registry_file = target_path.parent / "participants_registry.json"
+        adj_registry: Dict[str, Dict[str, Any]] = {}
+        if adj_registry_file.exists():
+            try:
+                with open(adj_registry_file, "r", encoding="utf-8") as rf:
+                    adj_registry = {str(k).strip().upper(): v for k, v in json.load(rf).items()}
+            except Exception:
+                adj_registry = {}
+
+        groups_seen: Dict[str, set] = {}
+        for rec in raw_records:
+            p = str(rec.get("participant_id") or rec.get("participant_code") or "").strip().upper()
+            g = str(rec.get("group") or "").strip().lower()
+            if p and g in ("pilot", "calibration", "validation"):
+                groups_seen.setdefault(p, set()).add(g)
+        for p, r_entry in adj_registry.items():
+            g = str(r_entry.get("group") or "").strip().lower()
+            if g in ("pilot", "calibration", "validation"):
+                groups_seen.setdefault(p, set()).add(g)
+        overlapping = {p for p, gs in groups_seen.items() if len(gs) > 1}
+
+        admitted: List[Dict[str, Any]] = []
+        for idx, r in enumerate(raw_records):
+            audit["total_raw_ema"] += 1
+            if not isinstance(r, dict):
+                audit["excluded_missing_metadata"] += 1
+                continue
+            p_id = str(r.get("participant_id") or r.get("participant_code") or "").strip().upper()
+            ts = r.get("timestamp")
+            if not p_id or p_id == "P_ANON" or not _valid_timestamp(ts):
+                audit["excluded_missing_metadata"] += 1
+                continue
+            if r.get("withdrawn") is True:
+                audit["excluded_withdrawn"] += 1
+                continue
+            if r.get("is_simulated") is True or r.get("is_test") is True or r.get("synthetic") is True:
+                audit["excluded_test_synthetic"] += 1
+                continue
+            if p_id in overlapping:
+                audit["excluded_overlap"] += 1
+                continue
+            reg = adj_registry.get(p_id, {})
+            if adj_registry and p_id not in adj_registry:
+                audit["excluded_unregistered"] += 1
+                continue
+
+            raw_grp = str(r.get("group") or "").strip().lower()
+            reg_grp = str(reg.get("group") or "").strip().lower()
+            if raw_grp and reg_grp and raw_grp != reg_grp:
+                audit["excluded_overlap"] += 1
+                continue
+            grp = raw_grp or reg_grp
+            if grp == "pilot":
+                audit["excluded_pilot"] += 1
+                continue
+            if grp == "calibration":
+                audit["excluded_calibration"] += 1
+                continue
+            if grp in ("test", "synthetic", "demo"):
+                audit["excluded_test_synthetic"] += 1
+                continue
+            if grp != "validation":
+                audit["excluded_unknown_group"] += 1
+                continue
+
+            consent_ok = (r.get("consent_given") is True) and (not adj_registry or reg.get("consent_given") is True)
+            adult_ok = (r.get("is_adult") is True) and (not adj_registry or reg.get("is_adult") is True)
+            if not adult_ok:
+                audit["excluded_minor"] += 1
+                continue
+            if not consent_ok:
+                audit["excluded_missing_consent"] += 1
+                continue
+
+            score_ok, gt_tier, _ = _extract_gt_tier(r)
+            if not score_ok or gt_tier is None:
+                audit["excluded_missing_scores"] += 1
+                continue
+
+            norm = dict(r)
+            norm["participant_id"] = p_id
+            norm["group"] = grp
+            norm["ground_truth_tier"] = gt_tier
+            audit["admitted"] += 1
+            admitted.append(norm)
+
+        return admitted, f"Loaded {len(admitted)} eligible validation records from {target_path}", audit
+
+    return [], f"File not found: {target_path}", audit
+
+
+def load_dataset(target_path: Path) -> Tuple[List[Dict[str, Any]], str]:
+    """Loads eligible validation records from study_data JSONL or JSON file."""
+    records, msg, _ = load_dataset_with_audit(target_path)
+    return records, msg
 
 
 def compute_quadratic_weighted_kappa(y_true: List[int], y_pred: List[int], num_classes: int = 3) -> float:
@@ -199,12 +488,13 @@ def evaluate(file_path: Path):
     print(f" Target Path: {file_path}")
     print("=" * 75)
 
-    records, msg = load_dataset(file_path)
+    records, msg, audit = load_dataset_with_audit(file_path)
     print(f"[LOADER] {msg}")
+    print(f"[ELIGIBILITY AUDIT] {json.dumps(audit)}")
 
     if not records:
         print("\n[STATUS] REQUIRES HUMAN — PROTOCOL AND COLLECTION HARNESS READY")
-        print("No human EMA records collected yet. Run Study Mode sessions (Settings -> Study Mode) or 'python scripts/ema_collector.py'.")
+        print("No eligible human validation EMA records collected yet. Run Study Mode sessions (Settings -> Study Mode).")
         return
 
     # 1. STRICT INTEGRITY & CONSENT REFUSAL CHECK
@@ -215,14 +505,17 @@ def evaluate(file_path: Path):
         p_id = r.get("participant_id")
         ts = r.get("timestamp")
         consent = r.get("consent_given")
+        is_adult = r.get("is_adult")
 
         reasons = []
         if not p_id or str(p_id).strip() == "" or p_id == "P_Anon":
             reasons.append("Missing/invalid participant_id")
-        if not ts or not isinstance(ts, (int, float)):
+        if not _valid_timestamp(ts):
             reasons.append("Missing/invalid timestamp")
         if consent is not True:
             reasons.append("Missing confirmed informed consent flag")
+        if is_adult is not True:
+            reasons.append("Missing confirmed adult (18+) flag")
 
         if reasons:
             invalid_records.append((rec_id, reasons))
@@ -236,22 +529,35 @@ def evaluate(file_path: Path):
         print("\n[ABORTED] Evaluation refused due to unverified consent or missing identification metadata.")
         return
 
-    # Filter to paired records (explicitly excluding zero-signal / 'insufficient signal' windows)
+    # Filter to paired records (counting insufficient signal, assessment unavailable, and missing assessment separately)
     excluded_insufficient = 0
+    excluded_unavailable = 0
+    excluded_missing_assessment = 0
     paired = []
     for r in records:
         sys_ass = r.get("system_assessment")
         if not sys_ass or sys_ass.get("tier") is None:
+            excluded_missing_assessment += 1
             continue
         stress_lvl = str(sys_ass.get("stress_level", "")).lower()
         tier_val = sys_ass.get("tier")
-        if "insufficient" in stress_lvl or str(tier_val) in ["-1", "None", "insufficient signal"]:
+        if bool(sys_ass.get("assessment_unavailable", False)) or tier_val == -2 or "unavailable" in stress_lvl:
+            excluded_unavailable += 1
+            continue
+        if "insufficient" in stress_lvl or tier_val == -1 or str(tier_val) in ["-1", "None", "insufficient signal"]:
             excluded_insufficient += 1
+            continue
+        if not isinstance(tier_val, (int, float)) or isinstance(tier_val, bool) or int(tier_val) not in (0, 1, 2):
+            excluded_missing_assessment += 1
             continue
         paired.append(r)
 
     if excluded_insufficient > 0:
         print(f"[FILTER] Excluded {excluded_insufficient} zero-signal / 'insufficient signal' window(s) from EMA accuracy calculation.")
+    if excluded_unavailable > 0:
+        print(f"[FILTER] Excluded {excluded_unavailable} 'assessment unavailable' abstention window(s) from EMA accuracy calculation.")
+    if excluded_missing_assessment > 0:
+        print(f"[FILTER] Excluded {excluded_missing_assessment} window(s) missing a paired assessment.")
     if not paired:
         print("\n[STATUS] REQUIRES HUMAN — NO PAIRED SYSTEM ASSESSMENTS FOUND")
         print(f"Found {len(records)} valid EMA submissions, but none have paired system assessments.")

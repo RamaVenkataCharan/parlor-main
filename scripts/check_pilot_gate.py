@@ -5,15 +5,20 @@ to verify real end-to-end sensor & model health BEFORE recruiting external parti
 
 Checks & Default Pass Thresholds:
 1. Protocol Completeness: >= 100 windows, all 4 steps ('rest', 'speech', 'stressor', 'recovery')
-   covered, and 4 paired EMA responses submitted.
-2. Face Detection Coverage: >= 90% of observation windows have face_detected == True.
+   covered, and >= 4 paired EMA responses submitted.
+2. Face Detection Coverage: >= 95% of observation windows have face_detected == True.
 3. Speech Detection Coverage: >= 12% overall AND >= 45% during Step 2 ('speech').
-4. Non-Zero Vocal Fields: >= 85% of speech_detected windows carry non-zero pitch_hz AND
+4. Usable Vocal Fields: >= 90% of speech_detected windows carry non-zero pitch_hz AND
    non-zero vocal biomarkers (jitter_pct / shimmer_pct / steadiness / speech_pace);
-   >= 12% non-zero vocal coverage overall.
-5. Model Tier & Assessment Variance: >= 2 distinct model_tier values (or >= 2 distinct
-   confidence levels when triggers vary) AND insufficient_signal rate <= 15%.
-6. Duplicate Row Guard: <= 25% consecutive rows with identical biometric + tier tuples.
+   >= 12% usable vocal coverage overall.
+5. Eligible Assessed Signal Fields: Every eligible assessed signal row (active signal,
+   neither insufficient_signal nor assessment_unavailable) must carry valid model_tier
+   in {0, 1, 2}, finite confidence in [0.0, 1.0], and boolean trigger_decision.
+   Observed distinct_tiers is reported without forcing a high tier to pass, while
+   insufficient_signal, assessment_unavailable abstentions, missing assessments, and
+   stale duplicate rows are reported separately.
+6. Duplicate Row Guard: Strictly < 5% (< 0.05) consecutive rows with identical biometric
+   + model tuples (an exact 5.0% duplicate rate fails).
 
 Exits with status 0 on PASS, or status 1 (FAIL LOUDLY) if any metric is out of range
 or if study data does not exist yet (REQUIRES HUMAN).
@@ -23,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from collections import Counter
 from pathlib import Path
@@ -36,19 +42,25 @@ REQUIRED_STEPS = ("rest", "speech", "stressor", "recovery")
 THRESHOLDS = {
     "min_windows": 100,
     "min_ema_responses": 4,
-    "min_face_detected_frac": 0.90,
+    "min_face_detected_frac": 0.95,
     "min_speech_detected_overall_frac": 0.12,
     "min_speech_step_detected_frac": 0.45,
-    "min_nonzero_vocal_in_speech_frac": 0.85,
+    "min_nonzero_vocal_in_speech_frac": 0.90,
     "min_nonzero_vocal_overall_frac": 0.12,
-    "min_distinct_tiers": 2,
+    "min_distinct_tiers": 1,
     "max_insufficient_signal_frac": 0.15,
-    "max_duplicate_row_frac": 0.25,
+    "max_duplicate_row_frac_exclusive": 0.05,
 }
 
 
 def _row_signature(w: Dict[str, Any]) -> Tuple[Any, ...]:
     """Canonical sensor+model tuple used to detect stale consecutive duplicate rows."""
+    raw_conf = w.get("confidence")
+    conf_key = (
+        round(float(raw_conf), 3)
+        if isinstance(raw_conf, (int, float)) and not isinstance(raw_conf, bool) and math.isfinite(float(raw_conf))
+        else None
+    )
     return (
         w.get("step", ""),
         bool(w.get("face_detected", False)),
@@ -66,9 +78,30 @@ def _row_signature(w: Dict[str, Any]) -> Tuple[Any, ...]:
         round(float(w.get("steadiness", 0.0) or 0.0), 3),
         round(float(w.get("speech_pace", 0.0) or 0.0), 2),
         w.get("model_tier"),
-        round(float(w.get("confidence", 0.0) or 0.0), 3),
-        bool(w.get("trigger_decision", False)),
+        conf_key,
+        bool(w.get("assessment_unavailable", False)),
+        w.get("trigger_decision"),
     )
+
+
+def _is_valid_assessed_fields(w: Dict[str, Any]) -> bool:
+    """Return True iff model_tier in {0,1,2}, finite confidence in [0,1], and trigger_decision is bool."""
+    tier = w.get("model_tier")
+    if isinstance(tier, bool) or not isinstance(tier, (int, float)) or int(tier) != float(tier):
+        return False
+    if int(tier) not in (0, 1, 2):
+        return False
+
+    conf = w.get("confidence")
+    if isinstance(conf, bool) or not isinstance(conf, (int, float)):
+        return False
+    conf_f = float(conf)
+    if not math.isfinite(conf_f) or conf_f < 0.0 or conf_f > 1.0:
+        return False
+
+    if not isinstance(w.get("trigger_decision"), bool):
+        return False
+    return True
 
 
 def _has_nonzero_vocal(w: Dict[str, Any]) -> bool:
@@ -141,14 +174,53 @@ def evaluate_pilot_gate(
     nonzero_vocal_overall = sum(1 for w in windows if _has_nonzero_vocal(w))
     nonzero_vocal_in_speech = sum(1 for w in speech_wins if _has_nonzero_vocal(w))
 
-    insufficient_count = sum(1 for w in windows if bool(w.get("insufficient_signal", False)))
-    tiers = [w.get("model_tier") for w in windows if w.get("model_tier") is not None]
-    distinct_tiers = sorted({t for t in tiers if isinstance(t, (int, float)) and t >= 0})
-    tier_counts = dict(Counter(tiers))
-    confs = sorted({round(float(w.get("confidence", 0.0) or 0.0), 3) for w in windows})
-    trigger_count = sum(1 for w in windows if bool(w.get("trigger_decision", False)))
+    # Separate denominators and state counters cleanly
+    insufficient_rows = [
+        w for w in windows
+        if bool(w.get("insufficient_signal", False)) or w.get("model_tier") == -1
+    ]
+    insufficient_count = len(insufficient_rows)
 
-    # Consecutive duplicate detection
+    active_signal_rows = [
+        w for w in windows
+        if not (bool(w.get("insufficient_signal", False)) or w.get("model_tier") == -1)
+        and (bool(w.get("face_detected", False)) or bool(w.get("speech_detected", False)))
+    ]
+    abstention_rows = [
+        w for w in active_signal_rows
+        if bool(w.get("assessment_unavailable", False))
+        or w.get("model_tier") == -2
+        or "unavailable" in str(w.get("stress_level", "")).lower()
+    ]
+    missing_assessment_rows = [
+        w for w in active_signal_rows
+        if w not in abstention_rows and w.get("model_tier") is None
+    ]
+    eligible_assessed_rows = [
+        w for w in active_signal_rows
+        if w not in abstention_rows and w.get("model_tier") is not None
+    ]
+    invalid_assessed_rows = [w for w in eligible_assessed_rows if not _is_valid_assessed_fields(w)]
+
+    valid_tiers_observed = [
+        int(w["model_tier"])
+        for w in eligible_assessed_rows
+        if isinstance(w.get("model_tier"), (int, float))
+        and not isinstance(w.get("model_tier"), bool)
+        and int(w["model_tier"]) in (0, 1, 2)
+    ]
+    distinct_tiers = sorted(set(valid_tiers_observed))
+    tier_counts = dict(Counter(w.get("model_tier") for w in windows if w.get("model_tier") is not None))
+    confs = sorted({
+        round(float(w["confidence"]), 3)
+        for w in eligible_assessed_rows
+        if isinstance(w.get("confidence"), (int, float))
+        and not isinstance(w.get("confidence"), bool)
+        and math.isfinite(float(w["confidence"]))
+    })
+    trigger_count = sum(1 for w in eligible_assessed_rows if w.get("trigger_decision") is True)
+
+    # Consecutive duplicate detection (stale samples across N - 1 transitions)
     dup_count = 0
     for i in range(1, n):
         if _row_signature(windows[i]) == _row_signature(windows[i - 1]):
@@ -168,16 +240,27 @@ def evaluate_pilot_gate(
         "windows_per_step": windows_per_step,
         "ema_count": len(emas),
         "steps_seen": steps_seen,
+        "face_detected_count": face_count,
         "face_detected_frac": round(face_frac, 4),
+        "speech_detected_count": speech_count,
         "speech_detected_frac": round(speech_frac, 4),
+        "speech_step_window_count": len(speech_step_wins),
         "speech_step_detected_frac": round(speech_step_frac, 4),
         "nonzero_vocal_overall_frac": round(vocal_overall_frac, 4),
         "nonzero_vocal_in_speech_frac": round(vocal_in_speech_frac, 4),
+        "active_signal_windows": len(active_signal_rows),
+        "eligible_assessed_windows": len(eligible_assessed_rows),
+        "invalid_assessed_rows": len(invalid_assessed_rows),
+        "abstention_count": len(abstention_rows),
+        "missing_assessment_count": len(missing_assessment_rows),
+        "insufficient_signal_count": insufficient_count,
+        "insufficient_signal_frac": round(insufficient_frac, 4),
         "distinct_tiers": distinct_tiers,
         "tier_counts": tier_counts,
         "distinct_confidences": confs,
         "trigger_true_count": trigger_count,
-        "insufficient_signal_frac": round(insufficient_frac, 4),
+        "stale_duplicate_rows": dup_count,
+        "duplicate_transitions_checked": max(0, n - 1),
         "duplicate_consecutive_rows": dup_count,
         "duplicate_consecutive_frac": round(dup_frac, 4),
     }
@@ -200,12 +283,21 @@ def evaluate_pilot_gate(
         failures.append(f"nonzero_vocal_in_speech_frac={vocal_in_speech_frac:.3f} < {THRESHOLDS['min_nonzero_vocal_in_speech_frac']:.2f}")
     if vocal_overall_frac < THRESHOLDS["min_nonzero_vocal_overall_frac"]:
         failures.append(f"nonzero_vocal_overall_frac={vocal_overall_frac:.3f} < {THRESHOLDS['min_nonzero_vocal_overall_frac']:.2f}")
+    if len(eligible_assessed_rows) == 0:
+        failures.append("eligible_assessed_windows=0 (no assessed active signal rows)")
+    if len(invalid_assessed_rows) > 0:
+        failures.append(
+            f"invalid_assessed_rows={len(invalid_assessed_rows)}/{len(eligible_assessed_rows)} "
+            "(missing/invalid model_tier, confidence, or trigger_decision)"
+        )
     if len(distinct_tiers) < min_distinct_tiers:
         failures.append(f"distinct_tiers={distinct_tiers} (count={len(distinct_tiers)} < {min_distinct_tiers})")
     if insufficient_frac > THRESHOLDS["max_insufficient_signal_frac"]:
         failures.append(f"insufficient_signal_frac={insufficient_frac:.3f} > {THRESHOLDS['max_insufficient_signal_frac']:.2f}")
-    if dup_frac > THRESHOLDS["max_duplicate_row_frac"]:
-        failures.append(f"duplicate_consecutive_frac={dup_frac:.3f} > {THRESHOLDS['max_duplicate_row_frac']:.2f}")
+    if dup_frac >= THRESHOLDS["max_duplicate_row_frac_exclusive"]:
+        failures.append(
+            f"duplicate_consecutive_frac={dup_frac:.4f} >= {THRESHOLDS['max_duplicate_row_frac_exclusive']:.2f} (must be strictly < 5%)"
+        )
 
     return len(failures) == 0, summary, failures
 

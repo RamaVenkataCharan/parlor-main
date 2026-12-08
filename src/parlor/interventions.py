@@ -96,7 +96,7 @@ class InterventionGenerator:
             # Pick based on primary driver characteristics if available
             drivers = slm_output.get("primary_drivers", [])
             drivers_str = " ".join(drivers).lower()
-            if "brow" in drivers_str or "jaw" in drivers_str or "tension" in drivers_str:
+            if "brow" in drivers_str or "lip" in drivers_str or "stretch" in drivers_str or "tension" in drivers_str:
                 category = "guided_breathing"
             elif "pitch" in drivers_str or "speech" in drivers_str or "jitter" in drivers_str:
                 category = "short_break"

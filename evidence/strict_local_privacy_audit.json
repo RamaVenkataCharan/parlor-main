@@ -1,0 +1,39 @@
+{
+  "timestamp_utc": "2026-12-08 16:55:06 UTC",
+  "defense_config": {
+    "PARLOR_STRICT_LOCAL": "1",
+    "REASONER_API_KEY_CONFIGURED_FOR_TEST": true,
+    "REASONER_TRAP_ENDPOINT": "http://127.0.0.1:8833/v1",
+    "web_port": 8831,
+    "llama_port": 8832
+  },
+  "duration_sec": 6.532,
+  "ui_toggle_disabled": true,
+  "ui_toggle_checked": false,
+  "ui_sublabel": "Strict local-only lock active \u2014 external research blocked",
+  "system_status_reply": {
+    "type": "system_status",
+    "model_ready": true,
+    "model_label": "gemma-4-E2B_q4_0-it",
+    "build": "online",
+    "model_name": "gemma-4-E2B_q4_0-it (online)",
+    "schema_valid": true,
+    "schema_version": "Diagnostics schema v1.0",
+    "baseline_active": false,
+    "baseline_used": false,
+    "baseline_mode": "calibrating (0/60 s)",
+    "private_on_device": true,
+    "strict_local": true,
+    "research_opt_in": false,
+    "research_configured": false
+  },
+  "set_research_opt_in_reply": {
+    "type": "research_opt_in_changed",
+    "enabled": false,
+    "configured": false,
+    "strict_local": true
+  },
+  "external_trap_requests_received": 0,
+  "browser_total_requests": 9,
+  "browser_non_local_requests": []
+}

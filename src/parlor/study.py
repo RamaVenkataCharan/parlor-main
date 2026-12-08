@@ -87,8 +87,8 @@ class StudyStorage:
             raise StudyValidationError("Participant informed consent must be confirmed before registering.")
 
         group = group.strip().lower()
-        if group not in ("calibration", "validation"):
-            raise StudyValidationError(f"Invalid study group '{group}'. Must be 'calibration' or 'validation'.")
+        if group not in ("pilot", "calibration", "validation"):
+            raise StudyValidationError(f"Invalid study group '{group}'. Must be 'pilot', 'calibration', or 'validation'.")
 
         role = role.strip().lower()
         if role not in ("team", "external"):
@@ -172,20 +172,27 @@ class StudyStorage:
         if "timestamp" not in clean:
             clean["timestamp"] = time.time()
 
-        # Compute composite score & mapped tier if not provided
-        q1 = int(clean.get("q1_emotional_tension", 1))
-        q2 = int(clean.get("q2_perceived_demand", 1))
-        q3 = int(clean.get("q3_somatic_symptoms", 1))
-        composite = q1 + q2 + q3
-        clean["composite_score"] = composite
-
-        if "mapped_tier" not in clean:
-            if composite <= EMA_TIER0_MAX:
-                clean["mapped_tier"] = 0
-            elif composite <= EMA_TIER1_MAX:
-                clean["mapped_tier"] = 1
-            else:
-                clean["mapped_tier"] = 2
+        # Compute composite score & mapped tier only when all 3 Likert items are explicitly provided
+        raw_q1 = clean.get("q1_emotional_tension")
+        raw_q2 = clean.get("q2_perceived_demand")
+        raw_q3 = clean.get("q3_somatic_symptoms")
+        if (
+            raw_q1 is not None and not isinstance(raw_q1, bool)
+            and raw_q2 is not None and not isinstance(raw_q2, bool)
+            and raw_q3 is not None and not isinstance(raw_q3, bool)
+        ):
+            q1 = int(raw_q1)
+            q2 = int(raw_q2)
+            q3 = int(raw_q3)
+            composite = q1 + q2 + q3
+            clean["composite_score"] = composite
+            if clean.get("mapped_tier") is None:
+                if composite <= EMA_TIER0_MAX:
+                    clean["mapped_tier"] = 0
+                elif composite <= EMA_TIER1_MAX:
+                    clean["mapped_tier"] = 1
+                else:
+                    clean["mapped_tier"] = 2
 
         with open(self.ema_file, "a", encoding="utf-8") as f:
             f.write(json.dumps(clean) + "\n")
@@ -305,13 +312,13 @@ class StudyStorage:
         writer = csv.writer(output)
 
         headers = [
-            "window_id", "timestamp", "participant_code", "group", "role",
+            "window_id", "session_id", "timestamp", "participant_code", "group", "role",
             "step", "face_detected", "speech_detected",
             "au04", "au07", "au15", "au20",
             "pose_yaw", "pose_pitch", "pose_roll",
             "pitch_hz", "pitch_delta_hz", "f0_std_hz", "jitter_pct", "shimmer_pct",
             "pause_ratio", "steadiness", "pace", "vocal_tension_index",
-            "model_tier", "confidence", "insufficient_signal", "trigger_fired",
+            "model_tier", "confidence", "insufficient_signal", "assessment_unavailable", "trigger_fired",
             "paired_ema_tier", "paired_ema_score"
         ]
         writer.writerow(headers)
@@ -319,8 +326,8 @@ class StudyStorage:
         if not self.windows_file.exists():
             return output.getvalue()
 
-        # Index EMA responses by composite key (participant_code, step)
-        ema_index: Dict[Tuple[str, str], Dict[str, Any]] = {}
+        # Index EMA responses by (participant_code, session_id, step) and fallback (participant_code, "", step)
+        emas_by_key: Dict[Tuple[str, str, str], List[Dict[str, Any]]] = {}
         if self.ema_file.exists():
             with open(self.ema_file, "r", encoding="utf-8") as f:
                 for line in f:
@@ -328,10 +335,13 @@ class StudyStorage:
                         try:
                             em = json.loads(line)
                             p = str(em.get("participant_code", "")).upper()
+                            sid = str(em.get("session_id") or "")
                             s = str(em.get("step", "")).lower()
-                            ema_index[(p, s)] = em
+                            emas_by_key.setdefault((p, sid, s), []).append(em)
                         except Exception:
                             pass
+        for lst in emas_by_key.values():
+            lst.sort(key=lambda e: float(e.get("timestamp", 0) or 0))
 
         with open(self.windows_file, "r", encoding="utf-8") as f:
             for line in f:
@@ -340,8 +350,20 @@ class StudyStorage:
                 try:
                     w = json.loads(line)
                     p_code = str(w.get("participant_code", "")).upper()
+                    w_sid = str(w.get("session_id") or "")
                     st = str(w.get("step", "")).lower()
-                    ema_pair = ema_index.get((p_code, st), {})
+                    w_ts = float(w.get("timestamp", 0) or 0)
+                    candidates = emas_by_key.get((p_code, w_sid, st), [])
+                    if not candidates and not w_sid:
+                        candidates = emas_by_key.get((p_code, "", st), [])
+                    ema_pair: Dict[str, Any] = {}
+                    for em in candidates:
+                        em_ts = float(em.get("timestamp", 0) or 0)
+                        if em_ts >= w_ts:
+                            ema_pair = em
+                            break
+                    if not ema_pair and candidates:
+                        ema_pair = candidates[-1]
 
                     face = w.get("face", {})
                     vocal = w.get("vocal", {})
@@ -349,6 +371,7 @@ class StudyStorage:
 
                     writer.writerow([
                         w.get("window_id", ""),
+                        w_sid,
                         w.get("timestamp", ""),
                         p_code,
                         w.get("group", ""),
@@ -375,6 +398,7 @@ class StudyStorage:
                         w.get("model_tier", ""),
                         w.get("confidence", ""),
                         w.get("insufficient_signal", False),
+                        w.get("assessment_unavailable", False),
                         w.get("trigger_decision", False),
                         ema_pair.get("mapped_tier", ""),
                         ema_pair.get("composite_score", ""),

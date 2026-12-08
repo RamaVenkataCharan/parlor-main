@@ -76,10 +76,12 @@ class FeatureFusionEngine:
             rms = float(np.mean([v.get("rms_energy", 0.0) for v in valid_voices]))
             f0_mean = float(np.mean([v.get("f0_mean_hz", 0.0) for v in valid_voices]))
             f0_std = float(np.mean([v.get("f0_std_hz", 0.0) for v in valid_voices]))
-            jitter = float(np.max([v.get("jitter_local", 0.0) for v in valid_voices]))
-            shimmer = float(np.max([v.get("shimmer_local", 0.0) for v in valid_voices]))
+            jitter = float(np.max([v.get("jitter_local", v.get("jitter_local_pct", 0.0)) for v in valid_voices]))
+            shimmer = float(np.max([v.get("shimmer_local", v.get("shimmer_local_pct", 0.0)) for v in valid_voices]))
             pause_ratio = float(np.mean([v.get("pause_ratio", 1.0) for v in valid_voices]))
+            speech_pace = float(np.mean([v.get("speech_pace_relative", v.get("speech_pace", 0.0)) for v in valid_voices]))
             tension = float(np.mean([v.get("vocal_tension_index", 0.0) for v in valid_voices]))
+            steadiness = max(0.0, min(1.0, 1.0 - ((jitter * 4.0 + shimmer * 3.0) / 100.0)))
         else:
             speech_detected = False
             rms = 0.0
@@ -88,7 +90,9 @@ class FeatureFusionEngine:
             jitter = 0.0
             shimmer = 0.0
             pause_ratio = 1.0
+            speech_pace = 0.0
             tension = 0.0
+            steadiness = 0.0
 
         f0_delta = round(f0_mean - self.f0_baseline_hz, 1) if speech_detected else 0.0
 
@@ -112,6 +116,8 @@ class FeatureFusionEngine:
             "f0_std_hz": round(f0_std, 1),
             "jitter_local_pct": round(jitter, 2),
             "shimmer_local_pct": round(shimmer, 2),
+            "voice_steadiness": round(steadiness, 3),
+            "speech_pace_relative": round(speech_pace, 2),
             "pause_ratio": round(pause_ratio, 2),
             "vocal_tension_index": round(tension, 3)
         }
@@ -121,32 +127,46 @@ class FeatureFusionEngine:
         if agg is None:
             agg = self.aggregate_features()
 
-        face_detected = agg.get("face_detected", True)
-        speech_detected = agg.get("speech_detected", True)
+        face_detected = agg.get("face_detected", False)
+        speech_detected = agg.get("speech_detected", False)
         face_status = "DETECTED" if face_detected else "NOT DETECTED / POOR LIGHTING"
         speech_status = "DETECTED" if speech_detected else "SILENCE / NO SPEECH"
-        window_samples = agg.get("window_samples", 5)
+        window_samples = agg.get("window_samples", 0)
+
+        jitter_val = float(agg.get("jitter_local_pct", agg.get("jitter_local", 0.0)) or 0.0)
+        shimmer_val = float(agg.get("shimmer_local_pct", agg.get("shimmer_local", 0.0)) or 0.0)
+        if agg.get("voice_steadiness") is not None:
+            steadiness_val = round(float(agg["voice_steadiness"]), 3)
+        elif agg.get("steadiness") is not None:
+            steadiness_val = round(float(agg["steadiness"]), 3)
+        elif speech_detected:
+            steadiness_val = round(max(0.0, min(1.0, 1.0 - ((jitter_val * 4.0 + shimmer_val * 3.0) / 100.0))), 3)
+        else:
+            steadiness_val = 0.0
+        pace_val = round(float(agg.get("speech_pace_relative", agg.get("speech_pace", 0.0)) or 0.0), 2)
 
         prompt = f"""[MULTIMODAL AFFECTIVE FEATURE VECTOR - ROLLING WINDOW ({window_samples} SAMPLES)]
 
 --- FACIAL MICRO-EXPRESSIONS (MediaPipe FaceMesh) ---
-- Status: {face_status} (Confidence: {agg.get('face_confidence', 0.95)})
-- AU04 Brow Furrow (Eyebrow Tension): {agg.get('au04_brow_furrow', 0.0)} (0.0=Relaxed, >0.5=Elevated Furrow)
-- AU07 Lid Tightener (Eye Squint/Strain): {agg.get('au07_lid_tightener', 0.0)} (0.0=Relaxed, >0.5=Squinting)
+- Status: {face_status} (Confidence: {agg.get('face_confidence', 0.0)})
+- AU04 Brow Furrow (Inner Brow Lowering): {agg.get('au04_brow_furrow', 0.0)} (0.0=Relaxed, >0.5=Elevated Furrow)
+- AU07 Lid Tightener (Eyelid Narrowing / Squint): {agg.get('au07_lid_tightener', 0.0)} (0.0=Relaxed, >0.5=Squinting)
 - AU15 Lip Depressor (Mouth Corner Drop): {agg.get('au15_lip_depressor', 0.0)} (0.0=Neutral, >0.4=Depressed)
-- AU20 Lip Stretcher (Jaw Tension): {agg.get('au20_lip_stretcher', 0.0)} (0.0=Neutral, >0.5=Stretched)
+- AU20 Lip Stretcher (Horizontal Lip Stretch): {agg.get('au20_lip_stretcher', 0.0)} (0.0=Neutral, >0.5=Horizontally Stretched)
 - Eye Aspect Ratio (EAR): {agg.get('ear', 0.30)} (Normal: 0.28-0.35, <0.20=Eye Closure/Blink)
 - Head Pose: Pitch={agg.get('head_pitch', 0.0)}°, Yaw={agg.get('head_yaw', 0.0)}°, Roll={agg.get('head_roll', 0.0)}°
 
 --- VOCAL ACOUSTIC BIOMARKERS (16kHz Audio) ---
-- Status: {speech_status} (RMS Energy: {agg.get('rms_energy', 0.08)})
-- Pitch Mean (F0): {agg.get('f0_mean_hz', 212.0)} Hz (Baseline: {agg.get('f0_baseline_hz', 120.0)} Hz, Delta: {agg.get('f0_delta_hz', 0.0):+} Hz)
-- Pitch Variance (F0 SD): {agg.get('f0_std_hz', 20.0)} Hz (Micro-tremor indicator)
-- Local Jitter (Period Perturbation): {agg.get('jitter_local_pct', 1.0)}% (Normal <1.5%, High >3.0%)
-- Local Shimmer (Amplitude Perturbation): {agg.get('shimmer_local_pct', 1.5)}% (Normal <2.0%, High >3.5%)
-- Pause Ratio: {agg.get('pause_ratio', 0.2)} (0.0=Constant Speech, 1.0=Full Silence)
-- Vocal Tension Index (HF Energy >1kHz Ratio): {agg.get('vocal_tension_index', 0.3)} (Normal <0.40, High >0.65)
+- Status: {speech_status} (RMS Energy: {agg.get('rms_energy', 0.0)})
+- Pitch Mean (F0): {agg.get('f0_mean_hz', 0.0)} Hz (Baseline: {agg.get('f0_baseline_hz', self.f0_baseline_hz)} Hz, Baseline Pitch Shift Delta: {agg.get('f0_delta_hz', 0.0):+} Hz)
+- Pitch Variability (Within-Window F0 SD): {agg.get('f0_std_hz', 0.0)} Hz (Distinct from F0 Delta; micro-tremor / pitch dispersion indicator)
+- Local Jitter (Period Perturbation): {jitter_val}% (Normal <1.5%, High >3.0%)
+- Local Shimmer (Amplitude Perturbation): {shimmer_val}% (Normal <2.0%, High >3.5%)
+- Voice Steadiness Index (Derived from Jitter & Shimmer): {steadiness_val} (0.00-1.00; 1.00=Steady, lower=Perturbed)
+- Speech Pace (Energy-Envelope Syllable Burst Rate): {pace_val} bursts/s (Normalized voiced speaking rate)
+- Pause Ratio: {agg.get('pause_ratio', 1.0)} (0.0=Constant Speech, 1.0=Full Silence)
+- Vocal Tension Index (HF Energy >1kHz Ratio): {agg.get('vocal_tension_index', 0.0)} (Normal <0.40, High >0.65)
 
-TASK: Evaluate the physiological and behavioral stress state based strictly on the biomarkers above. Output the JSON schema with stress level, primary drivers, explainable reasoning, confidence score, and ambiguity notes.
+TASK: Evaluate the physiological and behavioral stress state based strictly on the biomarkers above. Cite exact measured feature names and units when explaining drivers. Output the JSON schema with stress level, primary drivers, explainable reasoning, confidence score, and ambiguity notes.
 """
         return prompt

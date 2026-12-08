@@ -128,13 +128,79 @@ def run_analysis(
         print("\n[STATUS] REQUIRES HUMAN — DATASET IS EMPTY")
         return False
 
-    # Filter to calibration cohort
-    calib_records = [
-        r for r in records if str(r.get("group", "")).strip().lower() == "calibration"
-    ]
+    registry_file = windows_path.parent / "participants_registry.json"
+    registry: Dict[str, Dict[str, Any]] = {}
+    if registry_file.exists():
+        try:
+            with open(registry_file, "r", encoding="utf-8") as rf:
+                registry = json.load(rf)
+        except Exception:
+            registry = {}
+
+    # Detect cross-group overlap across registry and windows
+    groups_by_participant: Dict[str, set] = {}
+    for p_key, reg_entry in registry.items():
+        g = str(reg_entry.get("group", "")).strip().lower()
+        if g in ("pilot", "calibration", "validation"):
+            groups_by_participant.setdefault(str(p_key).strip().upper(), set()).add(g)
+    for r in records:
+        p_key = str(r.get("participant_code", "")).strip().upper()
+        g = str(r.get("group", "")).strip().lower()
+        if p_key and g in ("pilot", "calibration", "validation"):
+            groups_by_participant.setdefault(p_key, set()).add(g)
+    overlapping = {p for p, gs in groups_by_participant.items() if len(gs) > 1}
+
+    exclusion_counts = {
+        "excluded_pilot": 0,
+        "excluded_validation": 0,
+        "excluded_unknown_group": 0,
+        "excluded_test_synthetic": 0,
+        "excluded_withdrawn_unregistered": 0,
+        "excluded_missing_consent_or_minor": 0,
+        "excluded_overlap": 0,
+    }
+    calib_records: List[Dict[str, Any]] = []
+    for r in records:
+        p_code = str(r.get("participant_code", "")).strip().upper()
+        reg = registry.get(p_code, {})
+        if r.get("is_simulated") is True or r.get("is_test") is True or r.get("synthetic") is True:
+            exclusion_counts["excluded_test_synthetic"] += 1
+            continue
+        if r.get("withdrawn") is True or (registry and p_code not in registry):
+            exclusion_counts["excluded_withdrawn_unregistered"] += 1
+            continue
+        if p_code in overlapping:
+            exclusion_counts["excluded_overlap"] += 1
+            continue
+
+        raw_grp = r.get("group") if r.get("group") is not None else reg.get("group")
+        grp = str(raw_grp or "").strip().lower()
+        if grp == "pilot":
+            exclusion_counts["excluded_pilot"] += 1
+            continue
+        if grp == "validation":
+            exclusion_counts["excluded_validation"] += 1
+            continue
+        if grp in ("test", "synthetic", "demo"):
+            exclusion_counts["excluded_test_synthetic"] += 1
+            continue
+        if grp != "calibration":
+            exclusion_counts["excluded_unknown_group"] += 1
+            continue
+
+        if registry:
+            consent_ok = (reg.get("consent_given") is True) and (r.get("consent_given") is None or r.get("consent_given") is True)
+            adult_ok = (reg.get("is_adult") is True) and (r.get("is_adult") is None or r.get("is_adult") is True)
+            if not (consent_ok and adult_ok):
+                exclusion_counts["excluded_missing_consent_or_minor"] += 1
+                continue
+
+        calib_records.append(r)
+
+    print(f"[ELIGIBILITY] Admitted calibration windows: {len(calib_records)} | Exclusions: {exclusion_counts}")
     if not calib_records:
-        print("\n[STATUS] REQUIRES HUMAN — NO CALIBRATION RECORDS FOUND")
-        print(f"Found {len(records)} total observation windows, but none belong to 'calibration' group.")
+        print("\n[STATUS] REQUIRES HUMAN — NO ELIGIBLE CALIBRATION RECORDS FOUND")
+        print(f"Found {len(records)} total observation windows, but none passed calibration eligibility checks.")
         return False
 
     participants = sorted(list(set(str(r.get("participant_code", "")).upper() for r in calib_records)))
@@ -191,15 +257,19 @@ def run_analysis(
     rest_wins = step_records["rest"]
     stress_wins = step_records["stressor"]
 
-    # Candidate Rule 1: Model Tier >= 1
+    # Candidate Rule 1: Model Tier >= 1 (excludes insufficient/unavailable negative tiers)
     def rule_tier1(win: dict) -> bool:
-        t = win.get("model_tier", 0)
-        return int(t) >= 1 if isinstance(t, (int, float)) else False
+        if win.get("insufficient_signal") or win.get("assessment_unavailable"):
+            return False
+        t = win.get("model_tier")
+        return isinstance(t, (int, float)) and not isinstance(t, bool) and int(t) >= 1
 
-    # Candidate Rule 2: Model Tier == 2
+    # Candidate Rule 2: Model Tier == 2 (excludes insufficient/unavailable negative tiers)
     def rule_tier2(win: dict) -> bool:
-        t = win.get("model_tier", 0)
-        return int(t) == 2 if isinstance(t, (int, float)) else False
+        if win.get("insufficient_signal") or win.get("assessment_unavailable"):
+            return False
+        t = win.get("model_tier")
+        return isinstance(t, (int, float)) and not isinstance(t, bool) and int(t) == 2
 
     # Candidate Rule 3: AU04 Elevated (> Median_Rest + 1.5 * IQR_Rest)
     au04_thresh = dist_table["rest"]["au04"]["median"] + 1.5 * dist_table["rest"]["au04"]["iqr"]

@@ -41,14 +41,21 @@ SYSTEM_PROMPT = (
 )
 
 
+def strict_local_locked() -> bool:
+    """Server-side defense lock preventing external delegation even if API keys or client requests exist."""
+    return os.environ.get("PARLOR_STRICT_LOCAL", "1").strip().lower() in ("1", "true", "yes", "on")
+
+
 def enabled() -> bool:
-    return bool(API_KEY)
+    return bool(API_KEY) and not strict_local_locked()
 
 
 def ask(task: str) -> str:
     """Blocking chat-completion call — run it in an executor. Raises on
     transport/HTTP errors and empty answers; the caller turns any failure
     into a spoken apology."""
+    if strict_local_locked():
+        raise RuntimeError("External delegation blocked by server-side PARLOR_STRICT_LOCAL lock")
     # api.openai.com rejects max_tokens for its reasoning models and wants
     # max_completion_tokens; every other OpenAI-compatible endpoint
     # (OpenRouter, llama-server, vLLM) takes max_tokens. Only the field

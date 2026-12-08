@@ -48,8 +48,14 @@ PROMPTS = [
         "target_au": "AU07",
     },
     {
+        "id": "lip_depressor",
+        "title": "4. LIP-CORNER DEPRESS",
+        "instruction": "Pull the corners of your mouth downward into a pronounced frown for 5 seconds.",
+        "target_au": "AU15",
+    },
+    {
         "id": "lip_stretch",
-        "title": "4. LIP STRETCH",
+        "title": "5. LIP STRETCH",
         "instruction": "Stretch your lips horizontally wide as in a tight grimace for 5 seconds.",
         "target_au": "AU20",
     },
@@ -154,7 +160,14 @@ def run_check():
     print("\nVerification Criteria Check:")
     if results_table:
         neu = results_table[0]
-        print(f"- Neutral Head Pose: {neu['pitch']} / {neu['yaw']} / {neu['roll']}")
+        print(f"- Neutral Head Pose: Pitch={neu['pitch']} Yaw={neu['yaw']} Roll={neu['roll']} (Pass criterion: each within +/-15.0 deg)")
+        au_vals = {
+            "AU04": results_table[1]["au04"] if len(results_table) > 1 else "—",
+            "AU07": results_table[2]["au07"] if len(results_table) > 2 else "—",
+            "AU15": results_table[3]["au15"] if len(results_table) > 3 else "—",
+            "AU20": results_table[4]["au20"] if len(results_table) > 4 else "—",
+        }
+        print(f"- Target Expression AU 80th-percentile peaks vs Neutral ({neu['au04']} / {neu['au07']} / {neu['au15']} / {neu['au20']}): {au_vals}")
     print("=" * 72)
 
 

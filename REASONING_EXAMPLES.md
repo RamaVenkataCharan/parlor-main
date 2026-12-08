@@ -2,7 +2,7 @@
 
 > **Model Tested:** Google Gemma 4 E2B IT Q4_0 (`gemma-4-E2B_q4_0-it.gguf` + `gemma-4-E2B-it-mmproj.gguf`)  
 > **Inference Engine:** `llama.cpp` b12015 on NVIDIA GeForce RTX 4050 Laptop GPU (CUDA 12.4)  
-> **Source Evidence Files:** `evidence/live_pattern_reasoning.json`, `evidence/live_single_modality.json`, `evidence/live_zero_signal.json`  
+> **Source Evidence Files:** `evidence/live_pattern_reasoning.json` (historical pre-fix prompt text), `evidence/controlled_vector_trace.json` (post-fix `AU20 Horizontal Lip Stretch`, `speech_pace_relative`, `voice_steadiness`), `evidence/live_single_modality.json`, `evidence/live_zero_signal.json`  
 > **Execution Status:** Live empirical responses captured directly from the local running model.
 
 ---

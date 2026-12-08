@@ -66,9 +66,9 @@ This runbook specifies the standard operating procedures (SOP) for running human
    - **Informed Consent Check:** Check the box `I understand that audio and facial landmarks are extracted locally in real-time...`.
    - **Participant Code:** Confirm or assign the auto-generated code (e.g. `P01`, `P02`).
    - **Participant Role:** Select `External Participant` (or `Team Member` for internal testing).
-   - **Study Group:** Select `Calibration Cohort` or `Validation Cohort`.
+   - **Study Group:** Select `Pilot Cohort (Dry Run)`, `Calibration Cohort`, or `Validation Cohort`.
      > [!IMPORTANT]
-     > **Strict Group Separation:** A participant cannot belong to both groups. If a participant was previously assigned to `Calibration`, they cannot be enrolled in `Validation`. The system enforces this at the API level.
+     > **Strict Group Separation:** A participant cannot belong to both groups (or cross from `Pilot` into calibration/validation). The system enforces this at the API level and excludes `Pilot` records from calibration and validation analysis.
    - Click **Proceed to Sensor Quality Check** (`#btnProceedToQuality`).
 
 ---
@@ -82,7 +82,8 @@ Before starting the timed protocol, execute the strict 5-point sensor check (no 
    - Prompt the participant to relax muscles: *Neutral face*.
    - Prompt: *Knit eyebrows together firmly* $\rightarrow$ observe `AU04 Brow` increase on meter.
    - Prompt: *Squint lower eyelids* $\rightarrow$ observe `AU07 Lid` increase on meter.
-   - Prompt: *Smile and stretch lips horizontally* $\rightarrow$ observe `AU20 Lip Stretch` increase on meter.
+   - Prompt: *Pull mouth corners downward into a frown* $\rightarrow$ observe `AU15 Lip Dep.` increase on meter.
+   - Prompt: *Smile and stretch lips horizontally* $\rightarrow$ observe `AU20 Lip Str.` increase on meter.
    - Verified when max AU delta $\ge 0.08$.
 4. **Lighting Check:** Verify `#qaCheckLight` passes real pixel luminance ($\ge 35$) and contrast ($\text{stdDev} \ge 5.0$).
 5. **Acoustic & Speech Check:**
@@ -146,11 +147,11 @@ python scripts/pilot_check.py
 ```
 The gate inspects `study_data/observation_windows.jsonl` and `ema_responses.jsonl` (printing `windows_per_step` and signal fractions) and **fails loudly (exit code 1)** unless ALL thresholds pass:
 - **Completeness:** $\ge 100$ windows logged, all 4 steps (`rest`, `speech`, `stressor`, `recovery`) covered, and 4 EMA surveys logged.
-- **Face Detection:** $\ge 90\%$ of windows with `face_detected == True`.
+- **Face Detection:** $\ge 95\%$ of observation windows have `face_detected == True`.
 - **Speech Detection:** $\ge 12\%$ overall AND $\ge 45\%$ during Step 2 (`speech`).
-- **Non-Zero Vocal Biomarkers:** $\ge 85\%$ of `speech_detected` windows contain `pitch_hz > 0` plus at least 2 non-zero stability/pace metrics (`jitter_pct`, `shimmer_pct`, `steadiness`, `speech_pace`), and $\ge 12\%$ overall.
-- **Assessment Variance:** $\ge 2$ distinct valid `model_tier` values seen and `insufficient_signal` fraction $\le 15\%$.
-- **Uniqueness:** $\le 25\%$ consecutive duplicated feature rows.
+- **Usable Vocal Biomarkers:** $\ge 90\%$ of `speech_detected` windows contain `pitch_hz > 0` plus at least 2 non-zero stability/pace metrics (`jitter_pct`, `shimmer_pct`, `steadiness`, `speech_pace`), and $\ge 12\%$ overall.
+- **Eligible Assessed Signal Fields:** Every eligible assessed signal row (active signal, neither `insufficient_signal` nor `assessment_unavailable`) carries valid `model_tier` ($\in \{0, 1, 2\}$), finite `confidence` ($\in [0, 1]$), and boolean `trigger_decision`; abstentions (`assessment_unavailable`), missing assessments, and stale duplicate samples are reported separately, and observed `distinct_tiers` is reported without forcing a high stress tier to pass.
+- **Uniqueness:** Consecutive duplicate rate **strictly $< 5\%$** (`>= 5.0%` fails).
 
 Do **NOT** recruit external participants until `python scripts/pilot_check.py` exits `0` (`[PILOT GATE PASSED]`).
 

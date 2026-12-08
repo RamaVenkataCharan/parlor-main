@@ -1579,6 +1579,7 @@ input:checked+.slider::before {
   border: 1px solid rgba(244, 63, 94, 0.35);
 }
 
+.tier-pill.tier-unavailable,
 .tier-pill.tier-insufficient,
 .tier-pill.tier-idle {
   background: var(--raised);

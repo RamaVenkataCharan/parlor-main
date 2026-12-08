@@ -65,16 +65,21 @@ class TriggerManager:
             meta["reason"] = "system_muted"
             return False, "none", meta
 
-        # Map stress tier to numeric score (0=Low, 1=Moderate, 2=High, -1=Insufficient Signal)
-        stress_level_str = slm_output.get("stress_level", "Low (Tier 0)").lower()
-        if "insufficient" in stress_level_str:
+        # Map stress tier to numeric score (0=Low, 1=Moderate, 2=High, -1=Insufficient Signal, -2=Assessment Unavailable)
+        # Invalid or unavailable assessments must NEVER collapse to Calm (Tier 0) or reset sustained stress streaks.
+        stress_level_str = str(slm_output.get("stress_level", "") or "").lower()
+        if bool(slm_output.get("assessment_unavailable", False)) or "unavailable" in stress_level_str:
+            numeric_score = -2.0
+        elif "insufficient" in stress_level_str:
             numeric_score = -1.0
         elif "tier 2" in stress_level_str or "high" in stress_level_str:
             numeric_score = 2.0
         elif "tier 1" in stress_level_str or "moderate" in stress_level_str:
             numeric_score = 1.0
-        else:
+        elif "tier 0" in stress_level_str or "low" in stress_level_str:
             numeric_score = 0.0
+        else:
+            numeric_score = -2.0
 
         # Update Exponential Moving Average (EMA) only for valid signal evaluations
         if numeric_score >= 0.0:
@@ -83,9 +88,8 @@ class TriggerManager:
         # Pattern Tracking:
         # Tier 1 or Tier 2 increments consecutive stress counter.
         # Tier 0 (low/baseline calm) resets consecutive stress counter.
-        # Insufficient Signal (-1.0, e.g. camera covered/head turned) HOLDS counter:
-        # Missing sensor data is not proof of calm, so accumulated stress is preserved,
-        # but insufficient signal can NEVER trigger an intervention.
+        # Insufficient Signal (-1.0) and Assessment Unavailable (-2.0) HOLD counter cleanly:
+        # Missing sensors or invalid/unavailable model output is never proof of calm.
         if numeric_score >= 1.0:
             self.consecutive_high_stress_count += 1
             if numeric_score >= 2.0:
@@ -93,15 +97,25 @@ class TriggerManager:
         elif numeric_score == 0.0:
             self.consecutive_high_stress_count = 0
         else:
-            # numeric_score == -1.0: HOLD consecutive count; do not reset or increment
+            # HOLD consecutive count; do not reset or increment
             pass
 
         meta["consecutive_count"] = self.consecutive_high_stress_count
         meta["ema_score"] = round(self.ema_stress_score, 2)
 
+        # Unavailable or invalid assessments HOLD without firing or altering calm/stress state
+        if numeric_score == -2.0:
+            meta["reason"] = "assessment_unavailable_held"
+            meta["numeric_score"] = -2.0
+            meta["assessment_unavailable"] = True
+            if slm_output.get("unavailable_reason") is not None:
+                meta["unavailable_reason"] = slm_output.get("unavailable_reason")
+            return False, "none", meta
+
         # Insufficient signal windows cannot trigger interventions under any circumstance
         if numeric_score < 0.0:
             meta["reason"] = "insufficient_signal_held"
+            meta["numeric_score"] = -1.0
             return False, "none", meta
 
         # Check Cooldown Period

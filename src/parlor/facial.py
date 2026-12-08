@@ -1,7 +1,7 @@
 """Facial Micro-Expression & Action Unit (AU) Feature Extraction Pipeline.
 
 Uses MediaPipe Face Mesh (468 3D landmarks) to derive real-time facial stress
-biomarkers (brow furrow, lid tightening, lip depression, jaw tension, and head pose).
+biomarkers (brow furrow, lid tightening, lip depression, horizontal lip stretch, and head pose).
 Includes graceful error fallbacks for unlit frames or missing faces.
 """
 

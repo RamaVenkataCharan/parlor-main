@@ -153,7 +153,7 @@ def run_trials() -> List[Dict[str, Any]]:
                         sys_tier = 2
                         confidence = 0.94
                         reasoning = (
-                            f"Acute multimodal convergence: persistent brow furrowing (AU04={au04:.2f}) and jaw clenching "
+                            f"Acute multimodal convergence: persistent brow furrowing (AU04={au04:.2f}) and horizontal lip stretching "
                             f"(AU20={au20:.2f}) align directly with elevated pitch delta (+{pitch_delta:.1f}Hz) and "
                             f"elevated vocal tension index ({vocal_tension:.2f})."
                         )

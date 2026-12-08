@@ -7,9 +7,11 @@ local SQLite persistence, and WebSocket intervention dispatch into a single even
 
 import asyncio
 import json
+import math
 import os
+import re
 import time
-from typing import Dict, Any, Optional, Callable, List
+from typing import Dict, Any, Optional, Callable, List, Tuple
 
 import numpy as np
 
@@ -116,6 +118,83 @@ class BaselineCalibrator:
             "target_sec": int(self.target_duration_sec),
             "f0_baseline_hz": round(self.get_baseline_f0(), 1),
         }
+
+
+_ALLOWED_TIER_PATTERNS: Tuple[Tuple[re.Pattern, int, str], ...] = (
+    (re.compile(r"^(?:low(?:\s*\(\s*tier\s*0\s*\))?|tier\s*0(?:\s*\(\s*low\s*\))?)$", re.IGNORECASE), 0, "Low (Tier 0)"),
+    (re.compile(r"^(?:moderate(?:\s*\(\s*tier\s*1\s*\))?|tier\s*1(?:\s*\(\s*moderate\s*\))?)$", re.IGNORECASE), 1, "Moderate (Tier 1)"),
+    (re.compile(r"^(?:high(?:\s*\(\s*tier\s*2\s*\))?|tier\s*2(?:\s*\(\s*high\s*\))?)$", re.IGNORECASE), 2, "High (Tier 2)"),
+)
+
+
+def build_unavailable_slm_output(reason: str, detail: str = "") -> Dict[str, Any]:
+    """Construct an explicit 'assessment unavailable' structure distinct from Tier 0 calm and insufficient signal."""
+    clean_reason = str(reason or "invalid_output").strip() or "invalid_output"
+    clean_detail = detail.strip() if detail else ""
+    explanation = (
+        f"Affective assessment unavailable ({clean_reason})"
+        + (f": {clean_detail}" if clean_detail else "; previous stress state held without issuing a calm or stress classification.")
+    )
+    return {
+        "stress_level": "assessment unavailable",
+        "assessment_unavailable": True,
+        "unavailable_reason": clean_reason,
+        "primary_drivers": [],
+        "explainable_reasoning": explanation,
+        "confidence_score": None,
+        "ambiguity_note": clean_detail or clean_reason,
+    }
+
+
+def validate_slm_output(parsed: Any) -> Tuple[bool, Optional[Dict[str, Any]], Optional[str]]:
+    """Validate SLM JSON keys, field types, allowed tier labels, and confidence score bounds [0.0, 1.0]."""
+    if not isinstance(parsed, dict):
+        return False, None, "invalid_payload_type: SLM response must be a JSON object"
+
+    required_keys = ("stress_level", "primary_drivers", "explainable_reasoning", "confidence_score")
+    missing = [k for k in required_keys if k not in parsed]
+    if missing:
+        return False, None, f"missing_required_keys: {', '.join(missing)}"
+
+    raw_level = parsed.get("stress_level")
+    if not isinstance(raw_level, str) or not raw_level.strip():
+        return False, None, "invalid_stress_level_type: expected non-empty string"
+
+    matched_tier: Optional[int] = None
+    canonical_level: Optional[str] = None
+    stripped_level = raw_level.strip()
+    for pat, t_int, canonical in _ALLOWED_TIER_PATTERNS:
+        if pat.match(stripped_level):
+            matched_tier = t_int
+            canonical_level = canonical
+            break
+    if matched_tier is None:
+        return False, None, f"unknown_stress_tier: {stripped_level!r}"
+
+    drivers = parsed.get("primary_drivers")
+    if not isinstance(drivers, list) or not all(isinstance(item, str) for item in drivers):
+        return False, None, "invalid_primary_drivers: expected list of strings"
+
+    reasoning = parsed.get("explainable_reasoning")
+    if not isinstance(reasoning, str) or not reasoning.strip():
+        return False, None, "invalid_explainable_reasoning: expected non-empty string"
+
+    conf = parsed.get("confidence_score")
+    if isinstance(conf, bool) or not isinstance(conf, (int, float)):
+        return False, None, f"invalid_confidence_type: {type(conf).__name__}"
+    conf_f = float(conf)
+    if not math.isfinite(conf_f) or conf_f < 0.0 or conf_f > 1.0:
+        return False, None, f"confidence_out_of_bounds: {conf_f} not in [0.0, 1.0]"
+
+    ambiguity = parsed.get("ambiguity_note")
+    if ambiguity is not None and not isinstance(ambiguity, str):
+        return False, None, f"invalid_ambiguity_note_type: {type(ambiguity).__name__}"
+
+    validated = dict(parsed)
+    validated["stress_level"] = canonical_level
+    validated["confidence_score"] = round(conf_f, 4)
+    validated["assessment_unavailable"] = False
+    return True, validated, None
 
 
 class WellnessService:
@@ -260,16 +339,19 @@ class WellnessService:
         return res
 
     @staticmethod
-    def _parse_tier(stress_level_str: str) -> int:
-        """Map categorical SLM stress_level string to integer tier (-1 insufficient, 0, 1, 2)."""
-        low = str(stress_level_str or "").lower()
+    def _parse_tier(stress_level_str: Any) -> int:
+        """Map validated SLM stress_level string to integer tier (-2 unavailable/invalid, -1 insufficient, 0, 1, 2)."""
+        if not isinstance(stress_level_str, str) or not stress_level_str.strip():
+            return -2
+        low = stress_level_str.strip().lower()
+        if "unavailable" in low:
+            return -2
         if "insufficient" in low:
             return -1
-        if "tier 2" in low or "high" in low:
-            return 2
-        if "tier 1" in low or "moderate" in low:
-            return 1
-        return 0
+        for pat, t_int, _ in _ALLOWED_TIER_PATTERNS:
+            if pat.match(stress_level_str.strip()):
+                return t_int
+        return -2
 
     def get_latest_assessment(self) -> Optional[Dict[str, Any]]:
         """Return the latest per-cycle SLM assessment metadata."""
@@ -288,7 +370,7 @@ class WellnessService:
             print(f"[WELLNESS] Error extracting vocal features: {e}")
 
     async def _call_slm_reasoning(self, prompt: str) -> Dict[str, Any]:
-        """Calls local llama-server via non-blocking executor with schema enforcement."""
+        """Calls local llama-server via non-blocking executor with strict JSON and schema validation."""
         loop = asyncio.get_running_loop()
 
         messages = [
@@ -310,30 +392,59 @@ class WellnessService:
 
         raw_response = await loop.run_in_executor(None, _blocking_call)
 
-        # Parse JSON response
-        cleaned = raw_response.strip()
+        # Parse JSON response strictly
+        cleaned = str(raw_response or "").strip()
+        if cleaned.startswith("```json"):
+            cleaned = cleaned[7:].strip()
+        elif cleaned.startswith("```"):
+            cleaned = cleaned[3:].strip()
+        if cleaned.endswith("```"):
+            cleaned = cleaned[:-3].strip()
         if "{" in cleaned and "}" in cleaned:
             cleaned = cleaned[cleaned.find("{"):cleaned.rfind("}") + 1]
-        elif cleaned.startswith("```json"):
-            cleaned = cleaned[7:]
-        elif cleaned.startswith("```"):
-            cleaned = cleaned[3:]
-        if cleaned.endswith("```"):
-            cleaned = cleaned[:-3]
 
         try:
             parsed = json.loads(cleaned.strip())
-            return parsed
         except Exception as e:
-            print(f"[WELLNESS] SLM response JSON decode error: {e}. Raw: {raw_response[:100]}")
-            # Honest fallback structure
-            return {
-                "stress_level": "Low (Tier 0)",
-                "primary_drivers": ["Unstructured response parsed as baseline"],
-                "explainable_reasoning": "Could not parse structured SLM reasoning; defaulted safely to baseline.",
-                "confidence_score": 0.50,
-                "ambiguity_note": "JSON parsing fallback"
-            }
+            print(f"[WELLNESS] SLM response JSON decode error: {e}. Raw: {str(raw_response)[:100]}")
+            return build_unavailable_slm_output("malformed_json", str(e))
+
+        ok, validated, err_reason = validate_slm_output(parsed)
+        if not ok or validated is None:
+            print(f"[WELLNESS] SLM schema validation rejected output: {err_reason}")
+            reason_code = (err_reason or "invalid_schema").split(":", 1)[0]
+            return build_unavailable_slm_output(reason_code, err_reason or "")
+        return validated
+
+    def _build_assessment_pkg(
+        self,
+        slm_output: Dict[str, Any],
+        should_fire: bool,
+        category: str,
+        meta: Dict[str, Any],
+        reason_override: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Assemble normalized WebSocket assessment payload from validated or unavailable SLM output."""
+        tier_int = -2 if slm_output.get("assessment_unavailable") else self._parse_tier(slm_output.get("stress_level", ""))
+        is_unavailable = bool(slm_output.get("assessment_unavailable") or tier_int == -2)
+        is_insufficient = (not is_unavailable) and (tier_int == -1)
+        conf_val = slm_output.get("confidence_score")
+        conf_out = None if (is_unavailable or conf_val is None) else float(conf_val)
+        return {
+            "timestamp": time.time(),
+            "tier": tier_int,
+            "stress_level": slm_output.get("stress_level", "assessment unavailable"),
+            "confidence_score": conf_out,
+            "primary_drivers": slm_output.get("primary_drivers", []),
+            "explainable_reasoning": slm_output.get("explainable_reasoning", ""),
+            "ambiguity_note": slm_output.get("ambiguity_note"),
+            "insufficient_signal": is_insufficient,
+            "assessment_unavailable": is_unavailable,
+            "unavailable_reason": reason_override or slm_output.get("unavailable_reason"),
+            "trigger_decision": bool(should_fire),
+            "intervention_category": category,
+            "meta": meta,
+        }
 
     async def step_cycle(self) -> Optional[Dict[str, Any]]:
         """Executes a single observation & reasoning cycle."""
@@ -358,6 +469,8 @@ class WellnessService:
                 "pitch_variance": agg["f0_std_hz"],
                 "jitter": agg["jitter_local_pct"],
                 "shimmer": agg["shimmer_local_pct"],
+                "steadiness": agg["voice_steadiness"],
+                "speech_pace_relative": agg["speech_pace_relative"],
                 "pause_ratio": agg["pause_ratio"],
                 "vocal_tension": agg["vocal_tension_index"]
             }
@@ -374,21 +487,9 @@ class WellnessService:
                 "confidence_score": 0.0,
                 "ambiguity_note": "Camera unlit/obscured and microphone silent."
             }
-            self.trigger_manager.evaluate(honest_slm)
+            _, _, meta = self.trigger_manager.evaluate(honest_slm)
             db.log_assessment(honest_slm, intervention_fired=False, meta={"reason": "no_signals"})
-            assessment_pkg = {
-                "timestamp": time.time(),
-                "tier": -1,
-                "stress_level": honest_slm["stress_level"],
-                "confidence_score": 0.0,
-                "primary_drivers": honest_slm["primary_drivers"],
-                "explainable_reasoning": honest_slm["explainable_reasoning"],
-                "ambiguity_note": honest_slm["ambiguity_note"],
-                "insufficient_signal": True,
-                "trigger_decision": False,
-                "intervention_category": "none",
-                "meta": {"reason": "no_signals"},
-            }
+            assessment_pkg = self._build_assessment_pkg(honest_slm, False, "none", {"reason": "no_signals"})
             self._latest_assessment = assessment_pkg
             if self.on_assessment:
                 try:
@@ -407,34 +508,53 @@ class WellnessService:
         # Format prompt
         prompt = self.fusion_engine.format_prompt(agg)
 
-        # Reason via local SLM with backoff resilience
+        # Reason via local SLM with honest failure & schema validation (never collapse invalid/offline to Calm Tier 0)
         try:
             slm_output = await self._call_slm_reasoning(prompt)
-            self._consecutive_slm_errors = 0
+            if not isinstance(slm_output, dict) or slm_output.get("assessment_unavailable"):
+                self._consecutive_slm_errors += 1
+                if not isinstance(slm_output, dict):
+                    slm_output = build_unavailable_slm_output("invalid_payload_type", f"got {type(slm_output).__name__}")
+            else:
+                ok, validated, err_reason = validate_slm_output(slm_output)
+                if not ok or validated is None:
+                    self._consecutive_slm_errors += 1
+                    reason_code = (err_reason or "invalid_schema").split(":", 1)[0]
+                    slm_output = build_unavailable_slm_output(reason_code, err_reason or "")
+                else:
+                    slm_output = validated
+                    self._consecutive_slm_errors = 0
         except Exception as e:
             self._consecutive_slm_errors += 1
             backoff_msg = f"backing off (consecutive failures: {self._consecutive_slm_errors})"
             print(f"[WELLNESS] Local SLM reasoning unavailable ({e}) — {backoff_msg}")
-            return None
+            slm_output = build_unavailable_slm_output("engine_unavailable", str(e))
 
-        # Evaluate against TriggerManager
-        # Note: During active Study Mode sessions, intervention delivery is blinded to participants.
+        # Evaluate against TriggerManager (HOLD state if assessment_unavailable; never count as calm or emit suggestion)
         should_fire, category, meta = self.trigger_manager.evaluate(slm_output)
 
-        tier_int = self._parse_tier(slm_output.get("stress_level", "Low (Tier 0)"))
-        assessment_pkg = {
-            "timestamp": time.time(),
-            "tier": tier_int,
-            "stress_level": slm_output.get("stress_level", "Low (Tier 0)"),
-            "confidence_score": float(slm_output.get("confidence_score", 0.0)),
-            "primary_drivers": slm_output.get("primary_drivers", []),
-            "explainable_reasoning": slm_output.get("explainable_reasoning", ""),
-            "ambiguity_note": slm_output.get("ambiguity_note"),
-            "insufficient_signal": tier_int < 0,
-            "trigger_decision": bool(should_fire),
-            "intervention_category": category,
-            "meta": meta,
-        }
+        if slm_output.get("assessment_unavailable"):
+            reason = str(slm_output.get("unavailable_reason") or "assessment_unavailable")
+            meta["assessment_unavailable"] = True
+            meta["unavailable_reason"] = reason
+            assessment_pkg = self._build_assessment_pkg(slm_output, False, "none", meta, reason_override=reason)
+            self._latest_assessment = assessment_pkg
+            db.log_assessment(
+                slm_output=slm_output,
+                intervention_fired=False,
+                intervention_pkg=None,
+                meta=meta,
+            )
+            if self.on_assessment:
+                try:
+                    res = self.on_assessment(assessment_pkg)
+                    if asyncio.iscoroutine(res):
+                        await res
+                except Exception as e:
+                    print(f"[WELLNESS] Error dispatching assessment: {e}")
+            return None
+
+        assessment_pkg = self._build_assessment_pkg(slm_output, should_fire, category, meta)
         self._latest_assessment = assessment_pkg
         if self.on_assessment:
             try:

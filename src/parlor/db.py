@@ -55,20 +55,28 @@ def log_assessment(
     path = get_db_path(db_path)
     now = time.time()
 
-    stress_level = slm_output.get("stress_level", "Low (Tier 0)")
-    if "insufficient" in stress_level.lower():
+    stress_level = str(slm_output.get("stress_level", "") or "")
+    low_level = stress_level.lower()
+    if bool(slm_output.get("assessment_unavailable", False)) or "unavailable" in low_level:
+        stress_level = stress_level or "assessment unavailable"
+        numeric_score = -2.0
+    elif "insufficient" in low_level:
         numeric_score = -1.0
-    elif "tier 2" in stress_level.lower() or "high" in stress_level.lower():
+    elif "tier 2" in low_level or "high" in low_level:
         numeric_score = 2.0
-    elif "tier 1" in stress_level.lower() or "moderate" in stress_level.lower():
+    elif "tier 1" in low_level or "moderate" in low_level:
         numeric_score = 1.0
-    else:
+    elif "tier 0" in low_level or "low" in low_level:
         numeric_score = 0.0
+    else:
+        stress_level = "assessment unavailable"
+        numeric_score = -2.0
 
     drivers = slm_output.get("primary_drivers", [])
     drivers_str = json.dumps(drivers) if isinstance(drivers, (list, dict)) else str(drivers)
     reasoning = slm_output.get("explainable_reasoning", "")
-    confidence = float(slm_output.get("confidence_score", 0.90))
+    raw_conf = slm_output.get("confidence_score")
+    confidence = float(raw_conf) if isinstance(raw_conf, (int, float)) and not isinstance(raw_conf, bool) else None
 
     intervention_type = ""
     if intervention_fired and intervention_pkg:

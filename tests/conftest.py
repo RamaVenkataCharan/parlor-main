@@ -157,6 +157,7 @@ def server(tmp_path_factory, reasoner_mock) -> Server:
            "REASONER_BASE_URL": f"http://127.0.0.1:{TEST_REASONER_PORT}/v1",
            "REASONER_API_KEY": "test-key", "REASONER_MODEL": "mock-model",
            "REASONER_TIMEOUT": "20",
+           "PARLOR_STRICT_LOCAL": "0",
            # Low enough for test_elapsed to trigger with a short sleep, high
            # enough that ordinary inter-turn gaps (delegation retries idle up
            # to 10s) never fire a note into unrelated pinned assertions.

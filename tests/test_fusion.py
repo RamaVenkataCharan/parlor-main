@@ -38,8 +38,9 @@ def test_fusion_engine_with_sample_history():
         "rms_energy": 0.05,
         "f0_mean_hz": 185.0,
         "f0_std_hz": 30.0,
-        "jitter_local_pct": 3.2,
-        "shimmer_local_pct": 4.1,
+        "jitter_local": 3.2,
+        "shimmer_local": 4.1,
+        "speech_pace_relative": 3.8,
         "pause_ratio": 0.15,
         "vocal_tension_index": 0.65
     }
@@ -51,7 +52,13 @@ def test_fusion_engine_with_sample_history():
     assert agg["speech_detected"] is True
     assert agg["au04_brow_furrow"] == 0.80
     assert agg["f0_delta_hz"] == 40.0  # 185.0 - 145.0
+    assert agg["speech_pace_relative"] == 3.8
+    assert agg["voice_steadiness"] == pytest.approx(0.749, abs=1e-3)
     
     prompt = engine.format_prompt(agg)
-    assert "AU04 Brow Furrow (Eyebrow Tension): 0.8" in prompt
+    assert "AU04 Brow Furrow (Inner Brow Lowering): 0.8" in prompt
+    assert "AU20 Lip Stretcher (Horizontal Lip Stretch): 0.5" in prompt
+    assert "Jaw Tension" not in prompt
     assert "Pitch Mean (F0): 185.0 Hz" in prompt
+    assert "3.8 bursts/s" in prompt
+    assert "Pitch Variability (Within-Window F0 SD): 30.0 Hz" in prompt

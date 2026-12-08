@@ -492,5 +492,5 @@ def test_pilot_gate_pass_and_fail_modes_simulated(tmp_path: Path):
     passed_bad, _, bad_failures = evaluate_pilot_gate(study_dir=bad_dir, participant_code="P02")
     assert passed_bad is False
     assert any("nonzero_vocal" in f for f in bad_failures)
-    assert any("distinct_tiers" in f for f in bad_failures)
+    assert any("invalid_assessed_rows" in f for f in bad_failures)
     assert any("duplicate_consecutive_frac" in f for f in bad_failures)

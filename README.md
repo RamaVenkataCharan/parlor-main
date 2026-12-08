@@ -14,7 +14,7 @@
 [![Network Isolation](https://img.shields.io/badge/Network%20Telemetry-0.00%20KB%20(Strictly%20Local)-success.svg)](evidence/netstat_outbound.txt)
 [![Python Version](https://img.shields.io/badge/python-3.12%2B-blue.svg)](pyproject.toml)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-
+ 
 <p align="center">
   <b>Zero Cloud. Zero Wearables. 100% On-Device Edge Intelligence.</b><br>
   Continuous, passive affective burnout mitigation paired with a responsive spoken dialogue assistant.

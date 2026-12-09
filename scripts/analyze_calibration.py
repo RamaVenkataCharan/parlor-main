@@ -18,7 +18,7 @@ import json
 import math
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -96,6 +96,331 @@ def bootstrap_effect_size_ci(
     lower = float(np.percentile(boot_ds, alpha * 100))
     upper = float(np.percentile(boot_ds, (1.0 - alpha) * 100))
     return (point_d, lower, upper)
+
+
+def _parse_valid_tier(win: Dict[str, Any]) -> Optional[int]:
+    """Return -2 (unavailable), -1 (insufficient signal), 0/1/2 (valid tier), or None (missing/invalid)."""
+    if bool(win.get("assessment_unavailable", False)) or "unavailable" in str(win.get("stress_level", "") or "").lower():
+        return -2
+    if bool(win.get("insufficient_signal", False)) or "insufficient" in str(win.get("stress_level", "") or "").lower():
+        return -1
+    raw = win.get("model_tier")
+    if raw is None or isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        return None
+    val = int(raw)
+    if val != float(raw):
+        return None
+    if val in (-2, -1, 0, 1, 2):
+        return val
+    return None
+
+
+def _extract_ema_tier(em: Dict[str, Any]) -> Optional[int]:
+    """Extract self-reported EMA tier (0/1/2) strictly without defaulting missing scores."""
+    mt = em.get("mapped_tier")
+    if isinstance(mt, (int, float)) and not isinstance(mt, bool) and int(mt) in (0, 1, 2):
+        return int(mt)
+    q1, q2, q3 = em.get("q1_emotional_tension"), em.get("q2_perceived_demand"), em.get("q3_somatic_symptoms")
+    if (
+        q1 is not None and not isinstance(q1, bool)
+        and q2 is not None and not isinstance(q2, bool)
+        and q3 is not None and not isinstance(q3, bool)
+    ):
+        total = int(q1) + int(q2) + int(q3)
+        return 0 if total <= 5 else (1 if total <= 10 else 2)
+    return None
+
+
+def _load_calibration_emas(
+    ema_path: Optional[Path],
+    registry: Dict[str, Dict[str, Any]],
+    overlapping: set,
+) -> Dict[Tuple[str, str, str], List[Dict[str, Any]]]:
+    """Load eligible calibration EMAs grouped by (participant_code, session_id, step)."""
+    grouped: Dict[Tuple[str, str, str], List[Dict[str, Any]]] = {}
+    if not ema_path or not ema_path.exists():
+        return grouped
+
+    with open(ema_path, "r", encoding="utf-8") as f:
+        for line in f:
+            if not line.strip():
+                continue
+            try:
+                em = json.loads(line)
+            except Exception:
+                continue
+            p_code = str(em.get("participant_code", "")).strip().upper()
+            if not p_code or p_code in overlapping:
+                continue
+            if em.get("is_simulated") is True or em.get("is_test") is True or em.get("synthetic") is True:
+                continue
+            if em.get("withdrawn") is True:
+                continue
+            reg = registry.get(p_code, {})
+            if registry and p_code not in registry:
+                continue
+            grp = str(em.get("group") if em.get("group") is not None else reg.get("group") or "").strip().lower()
+            if grp != "calibration":
+                continue
+            if registry:
+                if reg.get("consent_given") is not True or reg.get("is_adult") is not True:
+                    continue
+            tier = _extract_ema_tier(em)
+            if tier is None:
+                continue
+            sid = str(em.get("session_id") or "__default__")
+            st = str(em.get("step", "")).strip().lower()
+            rec = dict(em)
+            rec["_ema_tier"] = tier
+            rec["_ts"] = float(em.get("timestamp", 0) or 0)
+            grouped.setdefault((p_code, sid, st), []).append(rec)
+
+    for lst in grouped.values():
+        lst.sort(key=lambda r: r["_ts"])
+    return grouped
+
+
+def _match_window_ema(
+    win_ts: float,
+    candidates: List[Dict[str, Any]],
+) -> Optional[Dict[str, Any]]:
+    """Pair a window chronologically to the first following EMA response in the same block."""
+    prev_ts = float("-inf")
+    for em in candidates:
+        em_ts = em["_ts"]
+        if prev_ts < win_ts <= em_ts:
+            return em
+        prev_ts = em_ts
+    return None
+
+
+def simulate_trigger_rule_on_session(
+    session_windows: List[Dict[str, Any]],
+    *,
+    min_consecutive: int = 3,
+    cooldown_sec: float = 300.0,
+    tier_min: int = 1,
+    include_ema_shortcut: bool = True,
+    burnout_cycles_threshold: int = 15,
+    ema_alpha: float = 0.3,
+) -> Dict[str, Any]:
+    """Simulate alert delivery over one chronologically ordered session.
+
+    Starts with zeroed persistence, EMA, and cooldown state so counters/cooldowns never leak across sessions.
+    """
+    ordered = sorted(
+        enumerate(session_windows),
+        key=lambda pair: (float(pair[1].get("timestamp", 0) or 0), pair[0]),
+    )
+    consec = 0
+    total_tier2 = 0
+    ema_score = 0.0
+    last_alert_ts: Optional[float] = None
+
+    delivered_events: List[Dict[str, Any]] = []
+    cooldown_suppressed = 0
+    elevated_windows = 0
+
+    for _, win in ordered:
+        tier = _parse_valid_tier(win)
+        ts = float(win.get("timestamp", 0) or 0)
+        step = str(win.get("step", "")).strip().lower()
+
+        if tier is None or tier < 0:
+            # Missing / insufficient (-1) / unavailable (-2): HOLD streak and EMA cleanly
+            continue
+
+        if tier >= tier_min:
+            elevated_windows += 1
+
+        ema_score = (ema_alpha * float(tier)) + ((1.0 - ema_alpha) * ema_score)
+        if tier >= tier_min:
+            consec += 1
+            if tier >= 2:
+                total_tier2 += 1
+        else:
+            consec = 0
+
+        candidate_due = (
+            total_tier2 >= burnout_cycles_threshold
+            or consec >= min_consecutive
+            or (include_ema_shortcut and ema_score >= 1.4)
+        )
+        if last_alert_ts is not None and (ts - last_alert_ts) < cooldown_sec:
+            if candidate_due:
+                cooldown_suppressed += 1
+            continue
+
+        if candidate_due:
+            category = "burnout_warning" if total_tier2 >= burnout_cycles_threshold else "acute_stress"
+            last_alert_ts = ts
+            consec = 0
+            if category == "burnout_warning":
+                total_tier2 = 0
+            delivered_events.append({
+                "window_id": win.get("window_id", ""),
+                "timestamp": ts,
+                "step": step,
+                "tier": tier,
+                "category": category,
+            })
+
+    return {
+        "elevated_windows": elevated_windows,
+        "delivered_alerts": len(delivered_events),
+        "rest_alerts": sum(1 for ev in delivered_events if ev["step"] == "rest"),
+        "cooldown_suppressed": cooldown_suppressed,
+        "events": delivered_events,
+    }
+
+
+def summarize_calibration_alerts(
+    calib_records: List[Dict[str, Any]],
+    ema_path: Optional[Path] = None,
+    registry: Optional[Dict[str, Dict[str, Any]]] = None,
+    overlapping: Optional[set] = None,
+) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """Compute per-session and cohort alert-delivery metrics separated from self-report agreement."""
+    reg = registry or {}
+    ovl = overlapping or set()
+    emas_by_key = _load_calibration_emas(ema_path, reg, ovl)
+
+    sessions: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
+    for rec in calib_records:
+        p_code = str(rec.get("participant_code", "")).strip().upper()
+        sid = str(rec.get("session_id") or "__default__")
+        sessions.setdefault((p_code, sid), []).append(rec)
+
+    candidate_specs = [
+        ("Production Balanced (Tier>=1, N=3, 300s CD)", dict(min_consecutive=3, cooldown_sec=300.0, tier_min=1, include_ema_shortcut=True, burnout_cycles_threshold=15)),
+        ("Sustained Tier>=1 (N=3, 300s CD, no EMA)", dict(min_consecutive=3, cooldown_sec=300.0, tier_min=1, include_ema_shortcut=False, burnout_cycles_threshold=999999)),
+        ("Sensitive Tier>=1 (N=2, 180s CD)", dict(min_consecutive=2, cooldown_sec=180.0, tier_min=1, include_ema_shortcut=True, burnout_cycles_threshold=15)),
+        ("Sustained Tier 2 Only (N=3, 300s CD)", dict(min_consecutive=3, cooldown_sec=300.0, tier_min=2, include_ema_shortcut=False, burnout_cycles_threshold=999999)),
+    ]
+
+    session_metrics: List[Dict[str, Any]] = []
+    cohort_totals: Dict[str, Dict[str, Any]] = {
+        name: {
+            "elevated_windows": 0,
+            "delivered_alerts": 0,
+            "rest_alerts": 0,
+            "rest_alerts_on_ema_calm": 0,
+            "cooldown_suppressed": 0,
+            "alerts_on_ema_calm": 0,
+            "alerts_on_ema_elevated": 0,
+            "unpaired_alerts": 0,
+            "missed_ema_elevated_blocks": 0,
+        }
+        for name, _ in candidate_specs
+    }
+
+    total_duration_sec = 0.0
+    for (p_code, sid) in sorted(sessions.keys()):
+        wins = sorted(
+            sessions[(p_code, sid)],
+            key=lambda w: float(w.get("timestamp", 0) or 0),
+        )
+        timestamps = [
+            float(w["timestamp"])
+            for w in wins
+            if w.get("timestamp") is not None and not isinstance(w.get("timestamp"), bool) and math.isfinite(float(w["timestamp"]))
+        ]
+        duration_sec = max(0.0, max(timestamps) - min(timestamps)) if len(timestamps) >= 2 else 0.0
+        observed_hours = duration_sec / 3600.0
+        total_duration_sec += duration_sec
+
+        tiers = [_parse_valid_tier(w) for w in wins]
+        tier1_cnt = sum(1 for t in tiers if t == 1)
+        tier2_cnt = sum(1 for t in tiers if t == 2)
+        insuf_cnt = sum(1 for t in tiers if t == -1)
+        unav_cnt = sum(1 for t in tiers if t == -2)
+        elev_cnt = tier1_cnt + tier2_cnt
+        rec_trig_cnt = sum(1 for w in wins if w.get("trigger_decision") is True)
+
+        # Collect eligible EMAs belonging to this session (falling back to __default__ if legacy)
+        session_emas: List[Dict[str, Any]] = []
+        for (ep, esid, _), em_list in emas_by_key.items():
+            if ep == p_code and (esid == sid or (sid == "__default__" and esid == "__default__")):
+                session_emas.extend(em_list)
+
+        rule_outputs: Dict[str, Dict[str, Any]] = {}
+        for r_name, spec in candidate_specs:
+            sim = simulate_trigger_rule_on_session(wins, **spec)
+            rate = (sim["delivered_alerts"] / observed_hours) if observed_hours > 0.0 else None
+
+            alerts_calm = 0
+            alerts_elev = 0
+            rest_alerts_calm = 0
+            unpaired_cnt = 0
+            alert_ema_ids: set = set()
+            for ev in sim["events"]:
+                candidates = emas_by_key.get((p_code, sid, ev["step"]), [])
+                if not candidates and sid == "__default__":
+                    candidates = emas_by_key.get((p_code, "__default__", ev["step"]), [])
+                paired = _match_window_ema(ev["timestamp"], candidates)
+                if paired is not None:
+                    alert_ema_ids.add(paired.get("response_id") or (ev["step"], paired["_ts"]))
+                    if paired["_ema_tier"] == 0:
+                        alerts_calm += 1
+                        if ev["step"] == "rest":
+                            rest_alerts_calm += 1
+                    else:
+                        alerts_elev += 1
+                else:
+                    unpaired_cnt += 1
+
+            missed_elev_blocks = sum(
+                1
+                for em in session_emas
+                if em["_ema_tier"] >= 1
+                and (em.get("response_id") or (str(em.get("step", "")).lower(), em["_ts"])) not in alert_ema_ids
+            )
+
+            rule_outputs[r_name] = {
+                **sim,
+                "alerts_per_hour": round(rate, 4) if rate is not None else None,
+                "rest_alerts_on_ema_calm": rest_alerts_calm,
+                "alerts_on_ema_calm": alerts_calm,
+                "alerts_on_ema_elevated": alerts_elev,
+                "unpaired_alerts": unpaired_cnt,
+                "missed_ema_elevated_blocks": missed_elev_blocks,
+            }
+            ct = cohort_totals[r_name]
+            ct["elevated_windows"] += sim["elevated_windows"]
+            ct["delivered_alerts"] += sim["delivered_alerts"]
+            ct["rest_alerts"] += sim["rest_alerts"]
+            ct["rest_alerts_on_ema_calm"] += rest_alerts_calm
+            ct["cooldown_suppressed"] += sim["cooldown_suppressed"]
+            ct["alerts_on_ema_calm"] += alerts_calm
+            ct["alerts_on_ema_elevated"] += alerts_elev
+            ct["unpaired_alerts"] += unpaired_cnt
+            ct["missed_ema_elevated_blocks"] += missed_elev_blocks
+
+        session_metrics.append({
+            "participant_code": p_code,
+            "session_id": sid,
+            "duration_sec": duration_sec,
+            "observed_hours": observed_hours,
+            "total_windows": len(wins),
+            "elevated_windows": elev_cnt,
+            "tier1_windows": tier1_cnt,
+            "tier2_windows": tier2_cnt,
+            "insufficient_windows": insuf_cnt,
+            "unavailable_windows": unav_cnt,
+            "recorded_trigger_windows": rec_trig_cnt,
+            "rules": rule_outputs,
+        })
+
+    total_observed_hours = total_duration_sec / 3600.0
+    for ct in cohort_totals.values():
+        ct["alerts_per_hour"] = round(ct["delivered_alerts"] / total_observed_hours, 4) if total_observed_hours > 0.0 else None
+
+    return session_metrics, {
+        "total_sessions": len(session_metrics),
+        "total_duration_sec": total_duration_sec,
+        "total_observed_hours": total_observed_hours,
+        "rules": cohort_totals,
+    }
 
 
 def run_analysis(
@@ -215,21 +540,30 @@ def run_analysis(
         print("!" * 75)
         return False
 
-    # Extract features per step
+    # Extract non-insufficient sensor features per step
     step_data: Dict[str, Dict[str, List[float]]] = {s: {feat[0]: [] for feat in TARGET_FEATURES} for s in STEPS}
     step_records: Dict[str, List[Dict[str, Any]]] = {s: [] for s in STEPS}
+    facial_keys = {"au04", "au07", "au15", "au20", "pose_pitch"}
 
     for r in calib_records:
         st = str(r.get("step", "")).strip().lower()
         if st in step_data:
             step_records[st].append(r)
+            is_insuf = bool(r.get("insufficient_signal", False)) or r.get("model_tier") == -1
+            if is_insuf:
+                continue
+            face_ok = r.get("face_detected")
+            if face_ok is None and isinstance(r.get("face"), dict):
+                face_ok = r["face"].get("face_detected")
             for f_key, _ in TARGET_FEATURES:
+                if f_key in facial_keys and face_ok is False:
+                    continue
                 v = r.get(f_key)
                 if v is None and "face" in r and isinstance(r["face"], dict):
                     v = r["face"].get(f_key)
                 if v is None and "vocal" in r and isinstance(r["vocal"], dict):
                     v = r["vocal"].get(f_key)
-                if v is not None and isinstance(v, (int, float)) and not math.isnan(float(v)):
+                if v is not None and not isinstance(v, bool) and isinstance(v, (int, float)) and math.isfinite(float(v)):
                     step_data[st][f_key].append(float(v))
 
     print("\n--- 1. FEATURE DISTRIBUTIONS PER PROTOCOL STEP ---")
@@ -252,44 +586,72 @@ def run_analysis(
         sig = " (Moderate/Large)" if abs(d_val) >= 0.5 else " (Small/Negligible)"
         print(f"  {f_label:<25} : d = {d_val:>+6.3f} [95% CI: {ci_lo:>+6.3f}, {ci_hi:>+6.3f}]{sig}")
 
-    print("\n--- 3. CANDIDATE TRIGGER RULE SIMULATION ---")
-    # Simulate trigger rules across rest vs stressor windows
+    print("\n--- 3. SESSION-ISOLATED TRIGGER & ALERT-EVENT ANALYSIS ---")
+    ema_path = windows_path.parent / "ema_responses.jsonl"
+    session_metrics, cohort_alert_summary = summarize_calibration_alerts(
+        calib_records,
+        ema_path=ema_path if ema_path.exists() else None,
+        registry=registry,
+        overlapping=overlapping,
+    )
+
+    print(
+        f"  {'Participant':<12} {'Session':<14} {'Dur(m)':>7} {'Wins':>5} {'Elev(T1/T2)':>12} "
+        f"{'Insuf(-1)':>9} {'Unav(-2)':>8} {'RecTrig':>8} {'ProdAlerts':>10} {'/Hr':>6} {'RestAlerts':>10}"
+    )
+    for sm in session_metrics:
+        prod_stat = sm["rules"]["Production Balanced (Tier>=1, N=3, 300s CD)"]
+        rate_str = f"{prod_stat['alerts_per_hour']:>5.1f}" if prod_stat["alerts_per_hour"] is not None else "  N/A"
+        elev_str = f"{sm['elevated_windows']}({sm['tier1_windows']}/{sm['tier2_windows']})"
+        print(
+            f"  {sm['participant_code']:<12} {sm['session_id']:<14} {sm['duration_sec']/60.0:>7.2f} "
+            f"{sm['total_windows']:>5} {elev_str:>12} {sm['insufficient_windows']:>9} "
+            f"{sm['unavailable_windows']:>8} {sm['recorded_trigger_windows']:>8} "
+            f"{prod_stat['delivered_alerts']:>10} {rate_str:>6} {prod_stat['rest_alerts']:>10}"
+        )
+
+    print("\n--- 4. CANDIDATE TRIGGER RULES (AFTER PERSISTENCE & COOLDOWN) ---")
+    print(
+        f"  {'Candidate Rule':<46} {'ElevWin':>7} {'Alerts':>7} {'Rate/Hr':>8} "
+        f"{'RestObs':>8} {'RestCalm':>9} {'AnyCalm':>8} {'EMA>=1':>7} {'Unpair':>7} {'Missed':>7}"
+    )
+    for r_name, agg in cohort_alert_summary["rules"].items():
+        rate_s = f"{agg['alerts_per_hour']:>7.2f}" if agg["alerts_per_hour"] is not None else "    N/A"
+        print(
+            f"  {r_name:<46} {agg['elevated_windows']:>7} {agg['delivered_alerts']:>7} {rate_s:>8} "
+            f"{agg['rest_alerts']:>8} {agg['rest_alerts_on_ema_calm']:>9} {agg['alerts_on_ema_calm']:>8} "
+            f"{agg['alerts_on_ema_elevated']:>7} {agg['unpaired_alerts']:>7} {agg['missed_ema_elevated_blocks']:>7}"
+        )
+
+    # Single-window threshold separation check (reported alongside, not confused with alert events)
     rest_wins = step_records["rest"]
     stress_wins = step_records["stressor"]
 
-    # Candidate Rule 1: Model Tier >= 1 (excludes insufficient/unavailable negative tiers)
-    def rule_tier1(win: dict) -> bool:
-        if win.get("insufficient_signal") or win.get("assessment_unavailable"):
-            return False
-        t = win.get("model_tier")
-        return isinstance(t, (int, float)) and not isinstance(t, bool) and int(t) >= 1
+    def _window_tier1(win: dict) -> bool:
+        t = _parse_valid_tier(win)
+        return t is not None and t >= 1
 
-    # Candidate Rule 2: Model Tier == 2 (excludes insufficient/unavailable negative tiers)
-    def rule_tier2(win: dict) -> bool:
-        if win.get("insufficient_signal") or win.get("assessment_unavailable"):
-            return False
-        t = win.get("model_tier")
-        return isinstance(t, (int, float)) and not isinstance(t, bool) and int(t) == 2
+    def _window_tier2(win: dict) -> bool:
+        t = _parse_valid_tier(win)
+        return t is not None and t == 2
 
-    # Candidate Rule 3: AU04 Elevated (> Median_Rest + 1.5 * IQR_Rest)
     au04_thresh = dist_table["rest"]["au04"]["median"] + 1.5 * dist_table["rest"]["au04"]["iqr"]
-    def rule_au04_z(win: dict) -> bool:
-        return float(win.get("au04", 0.0)) > au04_thresh
 
-    rules = [
-        ("Tier >= 1 (Sensitive)", rule_tier1),
-        ("Tier == 2 (Conservative/High Stress)", rule_tier2),
-        (f"AU04 > Baseline + 1.5 IQR (> {au04_thresh:.2f})", rule_au04_z),
+    def _window_au04_z(win: dict) -> bool:
+        if bool(win.get("insufficient_signal", False)) or win.get("model_tier") == -1:
+            return False
+        return float(win.get("au04", 0.0) or 0.0) > au04_thresh
+
+    win_rules = [
+        ("Window Tier >= 1 (Single-Window Rate)", _window_tier1),
+        ("Window Tier == 2 (Single-Window Rate)", _window_tier2),
+        (f"Window AU04 > Rest Med + 1.5 IQR (> {au04_thresh:.2f})", _window_au04_z),
     ]
-
-    print(f"  {'Rule Name':<40} {'Rest FPR (%)':<16} {'Stressor TPR (%)':<18} {'Separation':<12}")
     sim_results = []
-    for r_name, r_fn in rules:
-        r_fpr = (sum(1 for w in rest_wins if r_fn(w)) / len(rest_wins) * 100.0) if rest_wins else 0.0
+    for r_name, r_fn in win_rules:
+        r_obs = (sum(1 for w in rest_wins if r_fn(w)) / len(rest_wins) * 100.0) if rest_wins else 0.0
         s_tpr = (sum(1 for w in stress_wins if r_fn(w)) / len(stress_wins) * 100.0) if stress_wins else 0.0
-        sep = s_tpr - r_fpr
-        sim_results.append((r_name, r_fpr, s_tpr, sep))
-        print(f"  {r_name:<40} {r_fpr:>10.1f}%       {s_tpr:>10.1f}%         {sep:>+8.1f}%")
+        sim_results.append((r_name, r_obs, s_tpr, s_tpr - r_obs))
 
     # Generate Plots
     plots_dir.mkdir(parents=True, exist_ok=True)
@@ -305,7 +667,7 @@ def run_analysis(
             data_to_plot = [step_data[s][k] for s in STEPS if step_data[s][k]]
             labels_to_plot = [s.capitalize() for s in STEPS if step_data[s][k]]
             if data_to_plot:
-                ax.boxplot(data_to_plot, labels=labels_to_plot, patch_artist=True)
+                ax.boxplot(data_to_plot, tick_labels=labels_to_plot, patch_artist=True)
             ax.set_title(lbl, fontsize=12, fontweight="bold")
             ax.grid(True, linestyle="--", alpha=0.5)
 
@@ -322,7 +684,9 @@ def run_analysis(
     with open(report_path, "w", encoding="utf-8") as f:
         f.write("# Parlor Human Calibration Analysis Report\n\n")
         f.write(f"**Cohort Size:** N = {len(participants)} Participants ({', '.join(participants)})\n")
-        f.write(f"**Total Calibration Windows:** {len(calib_records)}\n")
+        f.write(f"**Calibration Sessions Analyzed:** {cohort_alert_summary['total_sessions']} | ")
+        f.write(f"**Observed Monitored Time:** {cohort_alert_summary['total_observed_hours']:.3f} hr ({cohort_alert_summary['total_duration_sec']/60.0:.1f} min)\n")
+        f.write(f"**Total Admitted Calibration Windows:** {len(calib_records)} | **Exclusions:** `{exclusion_counts}`\n")
         f.write(f"**Data Source:** `{windows_path.name}` (Strict numeric features only; zero raw media)\n\n")
         f.write("---\n\n")
 
@@ -344,16 +708,45 @@ def run_analysis(
             f.write(f"| {f_label} | {d_val:+.3f} | [{ci_lo:+.3f}, {ci_hi:+.3f}] | {interp} |\n")
 
         f.write("\n---\n\n")
-        f.write("## 3. Trigger Policy Simulation & Separation\n\n")
-        f.write("| Trigger Candidate Rule | Rest False Positive Rate (%) | Stressor True Positive Rate (%) | Net Separation (%) |\n")
+        f.write("## 3. Session-Isolated Elevated Windows vs Delivered Alerts\n\n")
+        f.write("> Counters, EMA scores, and cooldown timers reset at every `(participant_code, session_id)` boundary. ")
+        f.write("Windows marked `insufficient_signal` (`-1`) or `assessment_unavailable` (`-2`) hold streaks cleanly without resetting or incrementing.\n\n")
+        f.write("| Participant | Session | Duration (min / hr) | Windows (Total / Elev T>=1 [T1/T2] / -1 / -2) | Recorded `trigger_decision` | Production Delivered Alerts | Alerts / Hr | Observed Rest Alerts |\n")
+        f.write("|:---|:---|:---:|:---:|:---:|:---:|:---:|:---:|\n")
+        for sm in session_metrics:
+            prod_stat = sm["rules"]["Production Balanced (Tier>=1, N=3, 300s CD)"]
+            rate_str = f"{prod_stat['alerts_per_hour']:.2f}" if prod_stat["alerts_per_hour"] is not None else "N/A"
+            dur_str = f"{sm['duration_sec']/60.0:.2f}m / {sm['observed_hours']:.3f}h"
+            w_str = f"{sm['total_windows']} / {sm['elevated_windows']} [{sm['tier1_windows']}/{sm['tier2_windows']}] / {sm['insufficient_windows']} / {sm['unavailable_windows']}"
+            f.write(
+                f"| {sm['participant_code']} | {sm['session_id']} | {dur_str} | {w_str} | "
+                f"{sm['recorded_trigger_windows']} | {prod_stat['delivered_alerts']} | {rate_str} | {prod_stat['rest_alerts']} |\n"
+            )
+
+        f.write("\n### 3.1 Candidate Trigger Policy Comparison (After Persistence & Cooldown)\n\n")
+        f.write("> **Reference Criterion for False Alarms:** An observed rest-block alert is not automatically a false alarm. ")
+        f.write("**Criterion A (Task-Condition)** treats instructed `'rest'` alerts as unwanted; ")
+        f.write("**Criterion B (Participant Self-Report)** treats a delivered alert as a false alarm only when the contemporaneous paired EMA rating is `Calm (Tier 0, composite <= 5)`.\n\n")
+        f.write("| Trigger Policy | Elevated Windows | Delivered Alerts | Alerts / Hr | Observed Rest Alerts | Rest Alerts w/ Calm EMA | All Alerts w/ Calm EMA | Alerts w/ Elevated EMA (>=1) | Unpaired Alerts | Missed Elevated EMA Blocks | Cooldown Suppressed |\n")
+        f.write("|:---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|\n")
+        for r_name, agg in cohort_alert_summary["rules"].items():
+            rate_s = f"{agg['alerts_per_hour']:.2f}" if agg["alerts_per_hour"] is not None else "N/A"
+            f.write(
+                f"| {r_name} | {agg['elevated_windows']} | {agg['delivered_alerts']} | {rate_s} | "
+                f"{agg['rest_alerts']} | {agg['rest_alerts_on_ema_calm']} | {agg['alerts_on_ema_calm']} | {agg['alerts_on_ema_elevated']} | "
+                f"{agg['unpaired_alerts']} | {agg['missed_ema_elevated_blocks']} | {agg['cooldown_suppressed']} |\n"
+            )
+
+        f.write("\n### 3.2 Single-Window Threshold Separation (Window-Level Reference)\n\n")
+        f.write("| Single-Window Predicate | Rest-Block Rate (%) | Stressor-Block Rate (%) | Net Separation (%) |\n")
         f.write("|:---|:---:|:---:|:---:|\n")
-        for r_name, r_fpr, s_tpr, sep in sim_results:
-            f.write(f"| {r_name} | {r_fpr:.1f}% | {s_tpr:.1f}% | {sep:+.1f}% |\n")
+        for r_name, r_obs, s_tpr, sep in sim_results:
+            f.write(f"| {r_name} | {r_obs:.1f}% | {s_tpr:.1f}% | {sep:+.1f}% |\n")
 
         f.write("\n---\n\n")
         f.write("## 4. Methodological Transparency & Limitations\n\n")
         f.write("- **Zero Media Leak:** All distributions and plots are strictly numeric scalars; no webcam frames, landmark coordinate meshes, or audio files are ever stored.\n")
-        f.write(f"- **Sample Size:** Current analysis reflects N = {len(participants)}. Full clinical validation requires larger heterogeneous cohorts.\n")
+        f.write(f"- **Sample Size:** Current analysis reflects N = {len(participants)} participant(s) across {cohort_alert_summary['total_sessions']} session(s). Full clinical validation requires larger heterogeneous cohorts.\n")
 
     print(f"\n[REPORT] Calibration report successfully written to: {report_path}")
     print("=" * 75)

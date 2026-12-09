@@ -569,3 +569,179 @@ def test_action_decider_parses_spaced_transcript_and_sanitizes_missing_tag():
         dec2 = actions.decide_after(msgs_no_tag, "conversation")
     assert dec2.mode == "translate"
     assert "Begin your reply with one line" not in captured_prompts[-1]
+
+
+def test_analyze_calibration_session_isolation_alerts_and_ema_separation(tmp_path: Path):
+    study_dir = tmp_path / "cal_fixture"
+    storage = StudyStorage(data_dir=study_dir)
+
+    storage.register_participant("PILOT01", "pilot", role="team", is_adult=True, consent_given=True)
+    storage.register_participant("CAL01", "calibration", role="team", is_adult=True, consent_given=True)
+    storage.register_participant("CAL02", "calibration", role="external", is_adult=True, consent_given=True)
+    storage.register_participant("CAL03", "calibration", role="external", is_adult=True, consent_given=True)
+
+    def _w(p, sid, ts, step, tier, *, insuf=False, unavail=False, trig=False, au04=0.10, df0=2.0, grp="calibration", sim=False):
+        rec = {
+            "window_id": f"w_{p}_{sid}_{int(ts)}",
+            "session_id": sid,
+            "timestamp": float(ts),
+            "participant_code": p,
+            "group": grp,
+            "role": "external",
+            "step": step,
+            "face_detected": not insuf,
+            "speech_detected": (step in ("speech", "stressor")) and not insuf,
+            "au04": 0.0 if insuf else au04,
+            "au07": 0.05 if not insuf else 0.0,
+            "au15": 0.03 if not insuf else 0.0,
+            "au20": 0.08 if not insuf else 0.0,
+            "pose_pitch": 1.0,
+            "pitch_delta_hz": 0.0 if insuf else df0,
+            "jitter_pct": 1.0 if (step in ("speech", "stressor") and not insuf) else 0.0,
+            "shimmer_pct": 1.8 if (step in ("speech", "stressor") and not insuf) else 0.0,
+            "steadiness": 0.88 if (step in ("speech", "stressor") and not insuf) else 0.0,
+            "speech_pace": 3.4 if (step in ("speech", "stressor") and not insuf) else 0.0,
+            "model_tier": tier,
+            "confidence": None if unavail else (0.0 if insuf else 0.90),
+            "insufficient_signal": insuf,
+            "assessment_unavailable": unavail,
+            "trigger_decision": trig,
+        }
+        if sim:
+            rec["is_simulated"] = True
+        return rec
+
+    def _e(p, sid, ts, step, q1, q2, q3):
+        storage.log_ema_response({
+            "response_id": f"ema_{p}_{sid}_{step}_{int(ts)}",
+            "session_id": sid,
+            "timestamp": float(ts),
+            "participant_code": p,
+            "group": "calibration",
+            "role": "external",
+            "step": step,
+            "q1_emotional_tension": q1,
+            "q2_perceived_demand": q2,
+            "q3_somatic_symptoms": q3,
+        })
+
+    # Pilot & simulated entries must be excluded
+    storage.log_observation_window(_w("PILOT01", "s_pil", 10, "rest", 2, trig=True, grp="pilot", au04=0.95))
+    storage.log_observation_window(_w("CAL01", "s_c1a", 5, "rest", 2, trig=True, sim=True, au04=0.95))
+
+    # CAL01 Session A: 0..1800s (0.500 hr)
+    for row in [
+        _w("CAL01", "s_c1a", 0, "rest", 0, au04=0.08),
+        _w("CAL01", "s_c1a", 200, "rest", 1, au04=0.48),  # isolated elevated window -> 0 rest alerts
+        _w("CAL01", "s_c1a", 400, "rest", 0, au04=0.10),
+        _w("CAL01", "s_c1a", 500, "speech", -1, insuf=True),
+        _w("CAL01", "s_c1a", 650, "speech", 0, au04=0.12),
+        # Stressor: 2 T1, -1 HOLD, -2 HOLD, 3rd T1 fires #1; Tier 2 + T1 during 300s cooldown suppressed; reset & 3x T1 fires #2
+        _w("CAL01", "s_c1a", 700, "stressor", 1, au04=0.62),
+        _w("CAL01", "s_c1a", 710, "stressor", 1, au04=0.64),
+        _w("CAL01", "s_c1a", 720, "stressor", -1, insuf=True),
+        _w("CAL01", "s_c1a", 730, "stressor", -2, unavail=True),
+        _w("CAL01", "s_c1a", 740, "stressor", 1, trig=True, au04=0.68),
+        _w("CAL01", "s_c1a", 800, "stressor", 2, au04=0.97, df0=92.0),  # Tier 2 suppressed by cooldown
+        _w("CAL01", "s_c1a", 840, "stressor", 1, au04=0.70),
+        _w("CAL01", "s_c1a", 860, "stressor", 1, au04=0.69),
+        _w("CAL01", "s_c1a", 1050, "stressor", 0, au04=0.22),
+        _w("CAL01", "s_c1a", 1100, "stressor", 1, au04=0.66),
+        _w("CAL01", "s_c1a", 1120, "stressor", 1, au04=0.68),
+        _w("CAL01", "s_c1a", 1140, "stressor", 1, trig=True, au04=0.71),
+        _w("CAL01", "s_c1a", 1550, "recovery", 0, au04=0.14),
+        # Trailing 2 elevated windows at end of s_c1a must NOT leak into s_c1b!
+        _w("CAL01", "s_c1a", 1780, "recovery", 1, au04=0.52),
+        _w("CAL01", "s_c1a", 1800, "recovery", 1, au04=0.54),
+    ]:
+        storage.log_observation_window(row)
+    _e("CAL01", "s_c1a", 410, "rest", 1, 1, 1)
+    _e("CAL01", "s_c1a", 660, "speech", 1, 1, 1)
+    _e("CAL01", "s_c1a", 1460, "stressor", 3, 4, 3)  # Tier 1
+    _e("CAL01", "s_c1a", 1810, "recovery", 1, 1, 1)
+
+    # CAL01 Session B: 1850..2750s (0.250 hr); 3x rest Tier 1 fires 1 rest alert w/ Calm EMA
+    for row in [
+        _w("CAL01", "s_c1b", 1850, "rest", 1, au04=0.50),
+        _w("CAL01", "s_c1b", 1870, "rest", 1, au04=0.52),
+        _w("CAL01", "s_c1b", 1900, "rest", 1, trig=True, au04=0.55),
+        _w("CAL01", "s_c1b", 2100, "speech", 0, au04=0.12),
+        _w("CAL01", "s_c1b", 2300, "stressor", 1, au04=0.60),
+        _w("CAL01", "s_c1b", 2750, "recovery", 0, au04=0.11),
+    ]:
+        storage.log_observation_window(row)
+    _e("CAL01", "s_c1b", 1910, "rest", 1, 1, 1)      # Calm EMA -> Rest Alert contradicts self-report
+    _e("CAL01", "s_c1b", 2310, "stressor", 2, 2, 2)  # Elevated EMA -> missed (no alert)
+
+    # CAL02 Session A: 3000..4800s (0.500 hr); Rest Alert where participant rated EMA Tier 1!
+    for row in [
+        _w("CAL02", "s_c2a", 3000, "rest", 1, au04=0.51),
+        _w("CAL02", "s_c2a", 3020, "rest", 1, au04=0.53),
+        _w("CAL02", "s_c2a", 3040, "rest", 1, trig=True, au04=0.57),
+        _w("CAL02", "s_c2a", 3500, "speech", 0, au04=0.14),
+        _w("CAL02", "s_c2a", 4800, "recovery", 0, au04=0.10),
+    ]:
+        storage.log_observation_window(row)
+    _e("CAL02", "s_c2a", 3050, "rest", 3, 2, 2)      # Tier 1 EMA -> agrees with alert during rest!
+
+    # CAL03 Session A: 5000..5900s (0.250 hr); 0 alerts
+    for row in [
+        _w("CAL03", "s_c3a", 5000, "rest", 0, au04=0.07),
+        _w("CAL03", "s_c3a", 5400, "stressor", 1, au04=0.58),
+        _w("CAL03", "s_c3a", 5900, "recovery", 0, au04=0.09),
+    ]:
+        storage.log_observation_window(row)
+    _e("CAL03", "s_c3a", 5410, "stressor", 2, 2, 2)  # Tier 1 EMA -> missed
+
+    report_out = tmp_path / "cal_report.md"
+    plots_out = tmp_path / "cal_plots"
+    assert analyze_calibration.run_analysis(storage.windows_file, report_out, plots_out, allow_small_n=False) is True
+    assert (plots_out / "calibration_feature_distributions.png").exists()
+
+    report_text = report_out.read_text(encoding="utf-8")
+    assert "'excluded_pilot': 1" in report_text
+    assert "'excluded_test_synthetic': 1" in report_text
+    assert "| CAL01 | s_c1a | 30.00m / 0.500h | 20 / 12 [11/1] / 2 / 1 | 2 | 2 | 4.00 | 0 |" in report_text
+    assert "| CAL01 | s_c1b | 15.00m / 0.250h | 6 / 4 [4/0] / 0 / 0 | 1 | 1 | 4.00 | 1 |" in report_text
+    assert "| Production Balanced (Tier>=1, N=3, 300s CD) | 20 | 4 | 2.67 | 2 | 1 | 1 | 3 | 0 | 2 | 1 |" in report_text
+    assert "| Sensitive Tier>=1 (N=2, 180s CD) | 20 | 5 | 3.33 | 2 | 1 | 2 | 3 | 0 | 2 | 3 |" in report_text
+    assert "| Sustained Tier 2 Only (N=3, 300s CD) | 1 | 0 | 0.00 | 0 | 0 | 0 | 0 | 0 | 4 | 0 |" in report_text
+
+
+def test_calibration_simulator_matches_production_trigger_manager():
+    seq = [
+        {"window_id": "w1", "timestamp": 100.0, "step": "rest", "model_tier": 1},
+        {"window_id": "w2", "timestamp": 110.0, "step": "rest", "model_tier": 0},
+        {"window_id": "w3", "timestamp": 200.0, "step": "stressor", "model_tier": 1},
+        {"window_id": "w4", "timestamp": 210.0, "step": "stressor", "model_tier": -1, "insufficient_signal": True},
+        {"window_id": "w5", "timestamp": 220.0, "step": "stressor", "model_tier": -2, "assessment_unavailable": True},
+        {"window_id": "w6", "timestamp": 230.0, "step": "stressor", "model_tier": 1},
+        {"window_id": "w7", "timestamp": 240.0, "step": "stressor", "model_tier": 1},  # fire #1
+        {"window_id": "w8", "timestamp": 300.0, "step": "stressor", "model_tier": 2},  # cooldown
+        {"window_id": "w9", "timestamp": 320.0, "step": "stressor", "model_tier": 1},  # cooldown
+        {"window_id": "w10", "timestamp": 550.0, "step": "stressor", "model_tier": 0},
+        {"window_id": "w11", "timestamp": 560.0, "step": "stressor", "model_tier": 1},
+        {"window_id": "w12", "timestamp": 570.0, "step": "stressor", "model_tier": 1},
+        {"window_id": "w13", "timestamp": 580.0, "step": "stressor", "model_tier": 1},  # fire #2
+    ]
+
+    sim = analyze_calibration.simulate_trigger_rule_on_session(
+        seq, min_consecutive=3, cooldown_sec=300.0, tier_min=1, include_ema_shortcut=True, burnout_cycles_threshold=15
+    )
+
+    mgr = TriggerManager(consecutive_required=3, cooldown_sec=300.0, burnout_cycles_threshold=15)
+    tier_map = {
+        -2: {"stress_level": "assessment unavailable", "assessment_unavailable": True},
+        -1: {"stress_level": "insufficient signal"},
+        0: {"stress_level": "Low (Tier 0)"},
+        1: {"stress_level": "Moderate (Tier 1)"},
+        2: {"stress_level": "High (Tier 2)"},
+    }
+    prod_fired_ids = []
+    for item in seq:
+        with patch("parlor.triggers.time.time", return_value=item["timestamp"]):
+            fired, _, _ = mgr.evaluate(tier_map[item["model_tier"]])
+        if fired:
+            prod_fired_ids.append(item["window_id"])
+
+    assert [e["window_id"] for e in sim["events"]] == prod_fired_ids == ["w7", "w13"]

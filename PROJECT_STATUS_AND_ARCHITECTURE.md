@@ -11,7 +11,7 @@
 Parlor is a privacy-first, on-device multimodal assistant combining two complementary real-time cognitive loops operating concurrently within a single unified process:
 
 1. **System 1 (Conversational Interaction Loop):** Conversational voice and vision pipeline powered by on-device acoustic turn detection (`smart-turn-v3.2`), quantized local SLM inference (`llama-server` hosting Google Gemma 4 E2B Q4_0), and neural text-to-speech (`kokoro-onnx`). Measured voice TTFA is **$1.411\,\text{s}$ mean** (loop off) and **$1.829\,\text{s}$ mean** (loop on).
-2. **System 2 (Affective Wellness Monitoring Loop):** Continuous, passive stress and burnout detection that extracts facial Action Units (`MediaPipe FaceMesh`) and vocal acoustic biomarkers (`librosa`/DSP), aggregates them across rolling temporal windows, and performs explainable qualitative reasoning via local SLM without relying on brittle fixed numeric thresholds. Triggered micro-interventions are pushed directly over WebSocket to the client UI with full provenance disclosure.
+2. **System 2 (Affective Wellness Monitoring Loop):** Continuous, passive stress and burnout detection that extracts facial Action Units (`MediaPipe FaceMesh`) and vocal acoustic biomarkers (`NumPy`/`SciPy` DSP), aggregates them across rolling temporal windows, and performs explainable qualitative reasoning via local SLM without relying on brittle fixed numeric thresholds (backed by `validate_explanation_grounding` and unified `2-Minute Box Breathing` micro-interventions). Triggered micro-interventions are pushed directly over WebSocket to the client UI with full provenance disclosure.
 
 ```
 +-----------------------------------------------------------------------------------------------+

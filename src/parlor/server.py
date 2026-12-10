@@ -1105,7 +1105,7 @@ async def _run_session(ws: WebSocket):
                     prompt_used = wellness_service.fusion_engine.format_prompt(vector)
                     print("[TEST CYCLE] Invoking live SLM reasoning...")
                     try:
-                        slm_input = await wellness_service._call_slm_reasoning(prompt_used)
+                        slm_input = await wellness_service._call_slm_reasoning(prompt_used, agg_features=vector)
                     except Exception as exc:
                         from parlor.wellness import build_unavailable_slm_output
                         slm_input = build_unavailable_slm_output("engine_unavailable", str(exc))
@@ -1120,7 +1120,7 @@ async def _run_session(ws: WebSocket):
                     })
                     from parlor.wellness import validate_slm_output, build_unavailable_slm_output
                     if not isinstance(slm_input, dict) or not slm_input.get("assessment_unavailable"):
-                        ok_slm, validated_slm, err_reason = validate_slm_output(slm_input)
+                        ok_slm, validated_slm, err_reason = validate_slm_output(slm_input, agg_features=vector)
                         if not ok_slm or validated_slm is None:
                             reason_code = (err_reason or "invalid_schema").split(":", 1)[0]
                             slm_input = build_unavailable_slm_output(reason_code, err_reason or "")
@@ -1147,6 +1147,8 @@ async def _run_session(ws: WebSocket):
                         "intervention_fired": intervention_pkg is not None,
                         "assessment_unavailable": assessment_pkg.get("assessment_unavailable", False),
                         "unavailable_reason": assessment_pkg.get("unavailable_reason"),
+                        "grounding_valid": assessment_pkg.get("grounding_valid", True),
+                        "ungrounded_claims": assessment_pkg.get("ungrounded_claims", []),
                         "metadata": meta,
                         "slm_output": slm_input,
                         "prompt": prompt_used,

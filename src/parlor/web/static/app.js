@@ -3105,14 +3105,19 @@ function showInterventionCard(data) {
 
   const reasoningDiv = document.getElementById('interventionReasoning');
   const driversStr = (data.slm_drivers || data.primary_drivers || []).join(', ');
+  const ungroundedClaims = Array.isArray(data.ungrounded_claims) ? data.ungrounded_claims : [];
+  const groundingNoteHtml = ungroundedClaims.length
+    ? `<div style="margin-top:4px;color:var(--warn-color, #b45309);"><strong>Grounding Check:</strong> Unmeasured claim(s) stripped (${ungroundedClaims.length}).</div>`
+    : '';
   reasoningDiv.innerHTML = `
     <div><strong>Model Reasoning:</strong> ${data.slm_reasoning || data.explainable_reasoning || 'Elevated facial tension and acoustic frequency perturbation.'}</div>
     <div style="margin-top:4px;"><strong>Assessment Tier:</strong> ${data.stress_level || 'High (Tier 2)'} (Confidence: ${data.confidence_score || '0.98'})</div>
     <div style="margin-top:4px;"><strong>Biomarkers Detected:</strong> ${driversStr || 'AU04 Brow Furrow=0.98, Pitch Delta=+92.0Hz, Vocal Tension=0.95'}</div>
+    ${groundingNoteHtml}
   `;
 
   const actionBtn = document.getElementById('interventionAction');
-  actionBtn.textContent = 'Start Exercise';
+  actionBtn.textContent = data.action_label || 'Start 2-Min Box Breathing';
 
   card.hidden = false;
   playWellnessChime();

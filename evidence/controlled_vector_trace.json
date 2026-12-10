@@ -1,5 +1,5 @@
 {
-  "timestamp_utc": "2026-12-08 16:55:14 UTC",
+  "timestamp_utc": "2026-12-10 16:31:18 UTC",
   "operating_mode": "Controlled numeric sensor vector fed through real FeatureFusionEngine -> real Gemma 4 E2B llama-server -> real TriggerManager (Balanced N=3) -> real InterventionGenerator",
   "input_raw_facial": {
     "face_detected": true,
@@ -52,7 +52,7 @@
   "cycles": [
     {
       "cycle": 1,
-      "latency_sec": 2.874,
+      "latency_sec": 2.825,
       "prompt": "[MULTIMODAL AFFECTIVE FEATURE VECTOR - ROLLING WINDOW (1 SAMPLES)]\n\n--- FACIAL MICRO-EXPRESSIONS (MediaPipe FaceMesh) ---\n- Status: DETECTED (Confidence: 0.96)\n- AU04 Brow Furrow (Inner Brow Lowering): 0.96 (0.0=Relaxed, >0.5=Elevated Furrow)\n- AU07 Lid Tightener (Eyelid Narrowing / Squint): 0.92 (0.0=Relaxed, >0.5=Squinting)\n- AU15 Lip Depressor (Mouth Corner Drop): 0.45 (0.0=Neutral, >0.4=Depressed)\n- AU20 Lip Stretcher (Horizontal Lip Stretch): 0.58 (0.0=Neutral, >0.5=Horizontally Stretched)\n- Eye Aspect Ratio (EAR): 0.21 (Normal: 0.28-0.35, <0.20=Eye Closure/Blink)\n- Head Pose: Pitch=-4.0\u00b0, Yaw=1.5\u00b0, Roll=0.5\u00b0\n\n--- VOCAL ACOUSTIC BIOMARKERS (16kHz Audio) ---\n- Status: DETECTED (RMS Energy: 0.085)\n- Pitch Mean (F0): 238.0 Hz (Baseline: 145.0 Hz, Baseline Pitch Shift Delta: +93.0 Hz)\n- Pitch Variability (Within-Window F0 SD): 41.2 Hz (Distinct from F0 Delta; micro-tremor / pitch dispersion indicator)\n- Local Jitter (Period Perturbation): 5.4% (Normal <1.5%, High >3.0%)\n- Local Shimmer (Amplitude Perturbation): 5.9% (Normal <2.0%, High >3.5%)\n- Voice Steadiness Index (Derived from Jitter & Shimmer): 0.607 (0.00-1.00; 1.00=Steady, lower=Perturbed)\n- Speech Pace (Energy-Envelope Syllable Burst Rate): 4.9 bursts/s (Normalized voiced speaking rate)\n- Pause Ratio: 0.34 (0.0=Constant Speech, 1.0=Full Silence)\n- Vocal Tension Index (HF Energy >1kHz Ratio): 0.94 (Normal <0.40, High >0.65)\n\nTASK: Evaluate the physiological and behavioral stress state based strictly on the biomarkers above. Cite exact measured feature names and units when explaining drivers. Output the JSON schema with stress level, primary drivers, explainable reasoning, confidence score, and ambiguity notes.\n",
       "slm_output": {
         "stress_level": "Moderate (Tier 1)",
@@ -61,11 +61,19 @@
           "Vocal Tension Index (HF Energy >1kHz Ratio)=0.94",
           "Pitch Mean (F0) Delta=+93.0 Hz"
         ],
-        "explainable_reasoning": "The high AU04 Brow Furrow (0.96) and elevated Vocal Tension Index (0.94) indicate significant muscle bracing and sympathetic nervous system activation. This is compounded by a substantial positive pitch shift of +93.0 Hz, suggesting increased vocal effort and emotional arousal.",
+        "explainable_reasoning": "The high AU04 Brow Furrow (0.96) and elevated Vocal Tension Index (0.94) indicate significant muscle bracing. This is compounded by a substantial positive pitch shift of +93.0 Hz, suggesting increased vocal effort and emotional arousal.",
         "confidence_score": 0.95,
-        "ambiguity_note": "The low Eye Aspect Ratio (EAR) of 0.21 suggests the eyes are partially closed or squinting, which, combined with the high AU07 (0.92), reinforces the interpretation of tension, though the lack of explicit context on the speech content limits the assessment of cognitive load.",
-        "assessment_unavailable": false
+        "ambiguity_note": "The low RMS Energy (0.085) suggests the expression is brief or quiet, which might slightly temper the overall perceived intensity, but the facial and vocal tension markers are strongly indicative of moderate stress.",
+        "assessment_unavailable": false,
+        "ungrounded_claims": [
+          "unmeasured_claim:sympathetic_nervous_system (sympathetic nervous system activation)"
+        ],
+        "grounding_valid": false
       },
+      "grounding_valid": false,
+      "ungrounded_claims": [
+        "unmeasured_claim:sympathetic_nervous_system (sympathetic nervous system activation)"
+      ],
       "consecutive_count": 1,
       "should_fire": false,
       "intervention_fired": false,
@@ -76,7 +84,7 @@
         "reason": "below_threshold"
       },
       "assessment_pkg": {
-        "timestamp": 1796748910.4544606,
+        "timestamp": 1796920273.35036,
         "tier": 1,
         "stress_level": "Moderate (Tier 1)",
         "confidence_score": 0.95,
@@ -85,11 +93,15 @@
           "Vocal Tension Index (HF Energy >1kHz Ratio)=0.94",
           "Pitch Mean (F0) Delta=+93.0 Hz"
         ],
-        "explainable_reasoning": "The high AU04 Brow Furrow (0.96) and elevated Vocal Tension Index (0.94) indicate significant muscle bracing and sympathetic nervous system activation. This is compounded by a substantial positive pitch shift of +93.0 Hz, suggesting increased vocal effort and emotional arousal.",
-        "ambiguity_note": "The low Eye Aspect Ratio (EAR) of 0.21 suggests the eyes are partially closed or squinting, which, combined with the high AU07 (0.92), reinforces the interpretation of tension, though the lack of explicit context on the speech content limits the assessment of cognitive load.",
+        "explainable_reasoning": "The high AU04 Brow Furrow (0.96) and elevated Vocal Tension Index (0.94) indicate significant muscle bracing. This is compounded by a substantial positive pitch shift of +93.0 Hz, suggesting increased vocal effort and emotional arousal.",
+        "ambiguity_note": "The low RMS Energy (0.085) suggests the expression is brief or quiet, which might slightly temper the overall perceived intensity, but the facial and vocal tension markers are strongly indicative of moderate stress.",
         "insufficient_signal": false,
         "assessment_unavailable": false,
         "unavailable_reason": null,
+        "grounding_valid": false,
+        "ungrounded_claims": [
+          "unmeasured_claim:sympathetic_nervous_system (sympathetic nervous system activation)"
+        ],
         "trigger_decision": false,
         "intervention_category": "none",
         "meta": {
@@ -104,20 +116,28 @@
     },
     {
       "cycle": 2,
-      "latency_sec": 2.235,
+      "latency_sec": 2.115,
       "prompt": "[MULTIMODAL AFFECTIVE FEATURE VECTOR - ROLLING WINDOW (1 SAMPLES)]\n\n--- FACIAL MICRO-EXPRESSIONS (MediaPipe FaceMesh) ---\n- Status: DETECTED (Confidence: 0.96)\n- AU04 Brow Furrow (Inner Brow Lowering): 0.96 (0.0=Relaxed, >0.5=Elevated Furrow)\n- AU07 Lid Tightener (Eyelid Narrowing / Squint): 0.92 (0.0=Relaxed, >0.5=Squinting)\n- AU15 Lip Depressor (Mouth Corner Drop): 0.45 (0.0=Neutral, >0.4=Depressed)\n- AU20 Lip Stretcher (Horizontal Lip Stretch): 0.58 (0.0=Neutral, >0.5=Horizontally Stretched)\n- Eye Aspect Ratio (EAR): 0.21 (Normal: 0.28-0.35, <0.20=Eye Closure/Blink)\n- Head Pose: Pitch=-4.0\u00b0, Yaw=1.5\u00b0, Roll=0.5\u00b0\n\n--- VOCAL ACOUSTIC BIOMARKERS (16kHz Audio) ---\n- Status: DETECTED (RMS Energy: 0.085)\n- Pitch Mean (F0): 238.0 Hz (Baseline: 145.0 Hz, Baseline Pitch Shift Delta: +93.0 Hz)\n- Pitch Variability (Within-Window F0 SD): 41.2 Hz (Distinct from F0 Delta; micro-tremor / pitch dispersion indicator)\n- Local Jitter (Period Perturbation): 5.4% (Normal <1.5%, High >3.0%)\n- Local Shimmer (Amplitude Perturbation): 5.9% (Normal <2.0%, High >3.5%)\n- Voice Steadiness Index (Derived from Jitter & Shimmer): 0.607 (0.00-1.00; 1.00=Steady, lower=Perturbed)\n- Speech Pace (Energy-Envelope Syllable Burst Rate): 4.9 bursts/s (Normalized voiced speaking rate)\n- Pause Ratio: 0.34 (0.0=Constant Speech, 1.0=Full Silence)\n- Vocal Tension Index (HF Energy >1kHz Ratio): 0.94 (Normal <0.40, High >0.65)\n\nTASK: Evaluate the physiological and behavioral stress state based strictly on the biomarkers above. Cite exact measured feature names and units when explaining drivers. Output the JSON schema with stress level, primary drivers, explainable reasoning, confidence score, and ambiguity notes.\n",
       "slm_output": {
         "stress_level": "Moderate (Tier 1)",
         "primary_drivers": [
           "AU04 Brow Furrow (Inner Brow Lowering)=0.96",
           "Vocal Tension Index (HF Energy >1kHz Ratio)=0.94",
-          "Pitch Mean (F0)=238.0 Hz (Baseline: 145.0 Hz, Baseline Pitch Shift Delta: +93.0 Hz)"
+          "Pitch Mean (F0) Delta=+93.0 Hz"
         ],
-        "explainable_reasoning": "The high AU04 Brow Furrow (0.96) and elevated Vocal Tension Index (0.94) indicate significant muscle bracing and sympathetic nervous system activation. This is coupled with a substantial positive pitch shift (+93.0 Hz), suggesting increased vocal effort and emotional arousal.",
+        "explainable_reasoning": "The high AU04 Brow Furrow (0.96) and elevated Vocal Tension Index (0.94) indicate significant emotional arousal and physical tension. This is compounded by a substantial positive pitch shift of +93.0 Hz, suggesting increased vocal effort.",
         "confidence_score": 0.95,
-        "ambiguity_note": "None",
-        "assessment_unavailable": false
+        "ambiguity_note": null,
+        "assessment_unavailable": false,
+        "ungrounded_claims": [
+          "unmeasured_claim:sympathetic_nervous_system (sympathetic nervous system activation)"
+        ],
+        "grounding_valid": false
       },
+      "grounding_valid": false,
+      "ungrounded_claims": [
+        "unmeasured_claim:sympathetic_nervous_system (sympathetic nervous system activation)"
+      ],
       "consecutive_count": 2,
       "should_fire": false,
       "intervention_fired": false,
@@ -128,20 +148,24 @@
         "reason": "below_threshold"
       },
       "assessment_pkg": {
-        "timestamp": 1796748912.6890962,
+        "timestamp": 1796920275.4656389,
         "tier": 1,
         "stress_level": "Moderate (Tier 1)",
         "confidence_score": 0.95,
         "primary_drivers": [
           "AU04 Brow Furrow (Inner Brow Lowering)=0.96",
           "Vocal Tension Index (HF Energy >1kHz Ratio)=0.94",
-          "Pitch Mean (F0)=238.0 Hz (Baseline: 145.0 Hz, Baseline Pitch Shift Delta: +93.0 Hz)"
+          "Pitch Mean (F0) Delta=+93.0 Hz"
         ],
-        "explainable_reasoning": "The high AU04 Brow Furrow (0.96) and elevated Vocal Tension Index (0.94) indicate significant muscle bracing and sympathetic nervous system activation. This is coupled with a substantial positive pitch shift (+93.0 Hz), suggesting increased vocal effort and emotional arousal.",
-        "ambiguity_note": "None",
+        "explainable_reasoning": "The high AU04 Brow Furrow (0.96) and elevated Vocal Tension Index (0.94) indicate significant emotional arousal and physical tension. This is compounded by a substantial positive pitch shift of +93.0 Hz, suggesting increased vocal effort.",
+        "ambiguity_note": null,
         "insufficient_signal": false,
         "assessment_unavailable": false,
         "unavailable_reason": null,
+        "grounding_valid": false,
+        "ungrounded_claims": [
+          "unmeasured_claim:sympathetic_nervous_system (sympathetic nervous system activation)"
+        ],
         "trigger_decision": false,
         "intervention_category": "none",
         "meta": {
@@ -156,20 +180,24 @@
     },
     {
       "cycle": 3,
-      "latency_sec": 1.955,
+      "latency_sec": 2.975,
       "prompt": "[MULTIMODAL AFFECTIVE FEATURE VECTOR - ROLLING WINDOW (1 SAMPLES)]\n\n--- FACIAL MICRO-EXPRESSIONS (MediaPipe FaceMesh) ---\n- Status: DETECTED (Confidence: 0.96)\n- AU04 Brow Furrow (Inner Brow Lowering): 0.96 (0.0=Relaxed, >0.5=Elevated Furrow)\n- AU07 Lid Tightener (Eyelid Narrowing / Squint): 0.92 (0.0=Relaxed, >0.5=Squinting)\n- AU15 Lip Depressor (Mouth Corner Drop): 0.45 (0.0=Neutral, >0.4=Depressed)\n- AU20 Lip Stretcher (Horizontal Lip Stretch): 0.58 (0.0=Neutral, >0.5=Horizontally Stretched)\n- Eye Aspect Ratio (EAR): 0.21 (Normal: 0.28-0.35, <0.20=Eye Closure/Blink)\n- Head Pose: Pitch=-4.0\u00b0, Yaw=1.5\u00b0, Roll=0.5\u00b0\n\n--- VOCAL ACOUSTIC BIOMARKERS (16kHz Audio) ---\n- Status: DETECTED (RMS Energy: 0.085)\n- Pitch Mean (F0): 238.0 Hz (Baseline: 145.0 Hz, Baseline Pitch Shift Delta: +93.0 Hz)\n- Pitch Variability (Within-Window F0 SD): 41.2 Hz (Distinct from F0 Delta; micro-tremor / pitch dispersion indicator)\n- Local Jitter (Period Perturbation): 5.4% (Normal <1.5%, High >3.0%)\n- Local Shimmer (Amplitude Perturbation): 5.9% (Normal <2.0%, High >3.5%)\n- Voice Steadiness Index (Derived from Jitter & Shimmer): 0.607 (0.00-1.00; 1.00=Steady, lower=Perturbed)\n- Speech Pace (Energy-Envelope Syllable Burst Rate): 4.9 bursts/s (Normalized voiced speaking rate)\n- Pause Ratio: 0.34 (0.0=Constant Speech, 1.0=Full Silence)\n- Vocal Tension Index (HF Energy >1kHz Ratio): 0.94 (Normal <0.40, High >0.65)\n\nTASK: Evaluate the physiological and behavioral stress state based strictly on the biomarkers above. Cite exact measured feature names and units when explaining drivers. Output the JSON schema with stress level, primary drivers, explainable reasoning, confidence score, and ambiguity notes.\n",
       "slm_output": {
         "stress_level": "Moderate (Tier 1)",
         "primary_drivers": [
-          "AU04 Brow Furrow (0.96)",
-          "Vocal Tension Index (0.94)",
-          "Pitch Mean (F0) Delta (+93.0 Hz)"
+          "AU04 Brow Furrow (Inner Brow Lowering)=0.96",
+          "Vocal Tension Index (HF Energy >1kHz Ratio)=0.94",
+          "Pitch Mean (F0)=238.0 Hz (Baseline: 145.0 Hz, Baseline Pitch Shift Delta: +93.0 Hz)"
         ],
-        "explainable_reasoning": "The high AU04 Brow Furrow (0.96) and elevated Vocal Tension Index (0.94) indicate significant muscle tension in the upper face and vocal apparatus, suggesting cognitive load or emotional arousal. The substantial positive Pitch Mean Delta (+93.0 Hz) further confirms an increased vocal effort and heightened physiological activation.",
+        "explainable_reasoning": "The high AU04 Brow Furrow (0.96) and elevated Vocal Tension Index (0.94) indicate significant muscle bracing and physiological arousal. This is coupled with a substantial positive pitch shift (+93.0 Hz), suggesting increased vocal effort and tension associated with cognitive load or emotional intensity.",
         "confidence_score": 0.95,
-        "ambiguity_note": "None",
-        "assessment_unavailable": false
+        "ambiguity_note": "The Eye Aspect Ratio (EAR) is low (0.21), suggesting the eyes are partially closed or squinting, which, combined with AU07 (0.92), reinforces the presence of tension, though the overall state is not indicative of extreme distress.",
+        "assessment_unavailable": false,
+        "ungrounded_claims": [],
+        "grounding_valid": true
       },
+      "grounding_valid": true,
+      "ungrounded_claims": [],
       "consecutive_count": 0,
       "should_fire": true,
       "intervention_fired": true,
@@ -180,20 +208,22 @@
         "reason": "pattern_matched (3_consecutive_cycles)"
       },
       "assessment_pkg": {
-        "timestamp": 1796748914.6453116,
+        "timestamp": 1796920278.4402974,
         "tier": 1,
         "stress_level": "Moderate (Tier 1)",
         "confidence_score": 0.95,
         "primary_drivers": [
-          "AU04 Brow Furrow (0.96)",
-          "Vocal Tension Index (0.94)",
-          "Pitch Mean (F0) Delta (+93.0 Hz)"
+          "AU04 Brow Furrow (Inner Brow Lowering)=0.96",
+          "Vocal Tension Index (HF Energy >1kHz Ratio)=0.94",
+          "Pitch Mean (F0)=238.0 Hz (Baseline: 145.0 Hz, Baseline Pitch Shift Delta: +93.0 Hz)"
         ],
-        "explainable_reasoning": "The high AU04 Brow Furrow (0.96) and elevated Vocal Tension Index (0.94) indicate significant muscle tension in the upper face and vocal apparatus, suggesting cognitive load or emotional arousal. The substantial positive Pitch Mean Delta (+93.0 Hz) further confirms an increased vocal effort and heightened physiological activation.",
-        "ambiguity_note": "None",
+        "explainable_reasoning": "The high AU04 Brow Furrow (0.96) and elevated Vocal Tension Index (0.94) indicate significant muscle bracing and physiological arousal. This is coupled with a substantial positive pitch shift (+93.0 Hz), suggesting increased vocal effort and tension associated with cognitive load or emotional intensity.",
+        "ambiguity_note": "The Eye Aspect Ratio (EAR) is low (0.21), suggesting the eyes are partially closed or squinting, which, combined with AU07 (0.92), reinforces the presence of tension, though the overall state is not indicative of extreme distress.",
         "insufficient_signal": false,
         "assessment_unavailable": false,
         "unavailable_reason": null,
+        "grounding_valid": true,
+        "ungrounded_claims": [],
         "trigger_decision": true,
         "intervention_category": "acute_stress",
         "meta": {
@@ -205,26 +235,28 @@
         "is_simulated": false
       },
       "intervention_card_pkg": {
-        "title": "Guided 4-7-8 Breathing Exercise",
+        "title": "2-Minute Box Breathing",
         "category": "Guided Breathing",
         "icon": "\ud83e\udec1",
-        "action_label": "Start 1-Min Breathing",
+        "action_label": "Start 2-Min Box Breathing",
         "steps": [
-          "Inhale deeply through your nose for 4 seconds.",
-          "Hold your breath gently for 7 seconds.",
-          "Exhale slowly and completely through your mouth for 8 seconds.",
-          "Repeat this cycle 4 times to relax your nervous system."
+          "Inhale steadily through your nose for 4 seconds.",
+          "Hold your breath gently for 4 seconds.",
+          "Exhale smoothly and steadily for 4 seconds.",
+          "Hold for 4 seconds and repeat this 4-4-4-4 cycle for 2 minutes (7 cycles)."
         ],
-        "personalized_note": "Observed triggers: AU04 Brow Furrow (0.96), Vocal Tension Index (0.94), Pitch Mean (F0) Delta (+93.0 Hz).",
-        "slm_reasoning": "The high AU04 Brow Furrow (0.96) and elevated Vocal Tension Index (0.94) indicate significant muscle tension in the upper face and vocal apparatus, suggesting cognitive load or emotional arousal. The substantial positive Pitch Mean Delta (+93.0 Hz) further confirms an increased vocal effort and heightened physiological activation.",
+        "personalized_note": "Observed triggers: AU04 Brow Furrow (Inner Brow Lowering)=0.96, Vocal Tension Index (HF Energy >1kHz Ratio)=0.94, Pitch Mean (F0)=238.0 Hz (Baseline: 145.0 Hz, Baseline Pitch Shift Delta: +93.0 Hz).",
+        "slm_reasoning": "The high AU04 Brow Furrow (0.96) and elevated Vocal Tension Index (0.94) indicate significant muscle bracing and physiological arousal. This is coupled with a substantial positive pitch shift (+93.0 Hz), suggesting increased vocal effort and tension associated with cognitive load or emotional intensity.",
         "slm_drivers": [
-          "AU04 Brow Furrow (0.96)",
-          "Vocal Tension Index (0.94)",
-          "Pitch Mean (F0) Delta (+93.0 Hz)"
+          "AU04 Brow Furrow (Inner Brow Lowering)=0.96",
+          "Vocal Tension Index (HF Energy >1kHz Ratio)=0.94",
+          "Pitch Mean (F0)=238.0 Hz (Baseline: 145.0 Hz, Baseline Pitch Shift Delta: +93.0 Hz)"
         ],
         "stress_level": "Moderate (Tier 1)",
         "confidence_score": 0.95,
-        "ambiguity_note": "None"
+        "ambiguity_note": "The Eye Aspect Ratio (EAR) is low (0.21), suggesting the eyes are partially closed or squinting, which, combined with AU07 (0.92), reinforces the presence of tension, though the overall state is not indicative of extreme distress.",
+        "grounding_valid": true,
+        "ungrounded_claims": []
       }
     }
   ]

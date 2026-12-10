@@ -60,7 +60,9 @@ def test_intervention_generator_personalized_output():
     }
 
     pkg = gen.generate("guided_breathing", slm_data)
-    assert pkg["title"] == "Guided 4-7-8 Breathing Exercise"
+    assert pkg["title"] == "2-Minute Box Breathing"
+    assert pkg["action_label"] == "Start 2-Min Box Breathing"
+    assert any("4 seconds" in s and "repeat" in s.lower() for s in pkg["steps"])
     assert "AU04 Brow Furrow=0.84" in pkg["personalized_note"]
     assert "Severe facial and vocal tension" in pkg["slm_reasoning"]
     assert len(pkg["steps"]) == 4

@@ -4,7 +4,7 @@
 ---
 
 ### Abstract
-This project presents **Parlor**, a fully on-device multimodal artificial intelligence assistant that passively monitors digital burnout and affective workplace stress without specialized wearable sensors or manual logging. Utilizing standard laptop webcams and microphones, Parlor extracts facial Action Units (MediaPipe FaceMesh) and vocal acoustic biomarkers (Librosa/NumPy DSP), combining them across rolling temporal observation windows. Rather than enforcing static numeric thresholds, an on-device Small Language Model (Google Gemma 4 E2B IT Q4_0 via `llama.cpp` b12015) performs qualitative clinical reasoning over the pattern of signals, deciding both the stress tier and an explainable rationale citing active biomarkers. Triggered micro-interventions are pushed directly via WebSocket into an intuitive user interface with granular sensitivity, snooze, and mute controls.
+This project presents **Parlor**, a fully on-device multimodal artificial intelligence assistant that passively monitors digital burnout and affective workplace stress without specialized wearable sensors or manual logging. Utilizing standard laptop webcams and microphones, Parlor extracts facial Action Units (MediaPipe FaceMesh) and vocal acoustic biomarkers (`NumPy`/`SciPy` DSP), combining them across rolling temporal observation windows. Rather than enforcing static numeric thresholds, an on-device Small Language Model (Google Gemma 4 E2B IT Q4_0 via `llama.cpp` b12015) performs qualitative reasoning over the pattern of signals (guarded by deterministic `validate_explanation_grounding`), deciding both the stress tier and an explainable rationale citing active biomarkers. Triggered micro-interventions (`2-Minute Box Breathing`) are pushed directly via WebSocket into an intuitive user interface with granular sensitivity, snooze, and mute controls.
 
 ---
 
@@ -25,7 +25,7 @@ All metrics were evaluated on the host workstation (**Intel Core i5-13450HX, NVI
 | **SLM Wellness Qualitative Reasoning (GPU)** | $\le 5.00\,\text{s}$ (window) | Standard ($N=30$): **$2.14\,\text{s}$** mean (p95: $2.44\,\text{s}$, max: $2.45\,\text{s}$); Conflict CoT ($N=5$): **$2.79\,\text{s}$** mean (p95: $3.95\,\text{s}$, max: $4.32\,\text{s}$); Pooled ($N=35$): **$2.23\,\text{s}$** mean (linear p95: $2.46\,\text{s}$) | Literature est: ~4.15 s | **PASS** (+0.68s worst-case margin) |
 | **Peak GPU VRAM Consumption** | — | **$3.90\,\text{GB}$** (3991 MB / 6141 MB) | N/A (Shared RAM) | Fully resident within 6GB VRAM (`evidence/vram_cpu_usage.log`) |
 | **Outbound Data Transmission (Privacy Audit)** | **$0.0\,\text{KB}$** | **$0.00\,\text{KB}$** (0 outbound sockets) | $0.00\,\text{KB}$ | **PASS** (100% on-device isolation, `evidence/netstat_outbound.txt`) |
-| **Automated Test Suite Pass Rate (152 Items)** | — | **Run 3: 151 / 152 Passed (0 failed, 1 skipped by design)**; Runs 1–2: **150 / 152 Passed** (`451 / 453` runnable passes = 99.56% across 3 runs) | N/A | **PASS on Run 3** (`evidence/pytest_full.log`) |
+| **Automated Test Suite Pass Rate (182 Items, 3 Runs)** | — | **Run 1: `180/181` (`test_mode_switch` `2/3`), Runs 2–3: `181/181` (`1` skipped by design)** (`542 / 543` = `99.82%` across 3 runs) | N/A | **VERIFIED (`99.82%` 3-Run)** (`evidence/pytest_full.log`) |
 
 > [!NOTE]
 > Raspberry Pi 5 figures represent published literature estimates from Phase 0 feasibility modeling; no Raspberry Pi hardware was deployed or benchmarked in this project.
@@ -45,7 +45,7 @@ All metrics were evaluated on the host workstation (**Intel Core i5-13450HX, NVI
      - Biomarkers: AU04=0.84, AU07=0.72, Pitch Delta=+49.0Hz, Vocal Tension=0.76.
      - SLM Assessment: Consistently evaluated as **Moderate (Tier 1)** with high confidence (0.92) across all 5 trials ($1.88\text{s} - 4.18\text{s}$).
   3. **Zero-Signal Honesty (Covered Camera + Silence):**
-     - Output: `confidence_score: 0.0`, `stress_level: "Low (Tier 0)"`, `ambiguity_note: "Camera unlit/obscured and microphone silent."` with zero compute wasted (`evidence/live_zero_signal.json`).
+     - Historical `evidence/live_zero_signal.json` logged zero-signal confidence `0.0`; current runtime hardening in `src/parlor/wellness.py` classifies zero-signal windows explicitly as **`"insufficient signal"` (`tier=-1`, `confidence_score=0.0`)** and malformed/offline SLM outputs separately as **`"assessment unavailable"` (`tier=-2`, `confidence_score=None`)**, never falling back to calm Tier 0.
   4. **Graceful Failure & Recovery:**
      - Killing `llama-server` mid-session triggers immediate caught exception `LLAMAServerError`. Server automatically respawns and restores healthy state in **$3.95\,\text{s}$ mean** across 3 test cycles (`evidence/live_llama_kill_recovery.log`).
 
@@ -57,7 +57,7 @@ All metrics were evaluated on the host workstation (**Intel Core i5-13450HX, NVI
 > **Human Ground-Truth Accuracy Status:** **`NOT YET COLLECTED — REQUIRES HUMAN STUDY`**  
 > Earlier reported figures (77.8% exact / 100% one-tier agreement) were generated using a synthetic simulation harness (`scripts/run_ema_validation.py`) and have been **expunged from all submission documents**.
 
-The consent-first **Study Mode** runner (`Settings` -> `Study Mode`), mandatory **Pilot Gate** (`scripts/check_pilot_gate.py`), calibration analysis tool (`scripts/analyze_calibration.py`), audit-grade evaluation tool (`scripts/evaluate_ema.py`), and operational SOP (`docs/STUDY_RUNBOOK.md` / `docs/EMA_RECOLLECTION_KIT.md`) are complete and validated zero-mock (`tests/test_study_live_integration.py`). Abstract traceability stands at **7 `MET` / 3 `PARTIALLY MET`** (`docs/ABSTRACT_TRACEABILITY.md`). Human data collection ($\ge 8$ participants) awaits execution of one real-webcam/mic 12-minute pilot passing `check_pilot_gate.py`.
+The consent-first **Study Mode** runner (`Settings` -> `Study Mode`), mandatory **Pilot Gate** (`scripts/check_pilot_gate.py` / `scripts/pilot_check.py`), calibration analysis tool (`scripts/analyze_calibration.py`), audit-grade evaluation tool (`scripts/evaluate_ema.py`), and operational SOP (`docs/STUDY_RUNBOOK.md` / `docs/EMA_RECOLLECTION_KIT.md`) are complete and validated zero-mock (`tests/test_study_live_integration.py`). Abstract traceability stands at **4 `MET` / 6 `PARTIALLY MET`** strict verbatim (**6 `MET` / 4 `PARTIALLY MET`** runtime; Claim 3 held `PARTIALLY MET` until pilot speech passes; [`docs/ABSTRACT_TRACEABILITY.md`](docs/ABSTRACT_TRACEABILITY.md), [`docs/ABSTRACT_WORDING_NOTES.md`](docs/ABSTRACT_WORDING_NOTES.md)). Human data collection ($\ge 8$ participants) awaits execution of one real-webcam/mic 12-minute pilot passing `check_pilot_gate.py`.
 
 ---
 

@@ -43,7 +43,8 @@ def test_intervention_generator_simulated_attribute():
     }
     pkg = ig.generate("guided_breathing", slm_output)
     assert pkg is not None
-    assert pkg["title"] == "Guided 4-7-8 Breathing Exercise"
+    assert pkg["title"] == "2-Minute Box Breathing"
+    assert pkg["action_label"] == "Start 2-Min Box Breathing"
     
     # Tagging as simulated
     pkg["is_simulated"] = True

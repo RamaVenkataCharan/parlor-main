@@ -14,7 +14,7 @@
 This document serves as the primary empirical record for all operational parameters, latency budgets, resource allocations, and automated test suite outcomes for the Parlor project.
 
 ### Core Verification Status
-- **Test Suite Pass Rate (178 Collected Items / 30 Modules, 3 Consecutive Runs):** Across 3 consecutive post-fix runs against live `llama-server` (`177` runnable + `1` intentional skip `tests/test_conversation.py::test_thinking_pause_is_held`): **Run 1 (`pytest_run1.log`):** **`176 passed, 1 failed, 1 skipped`** (`595.24 s`, `test_translation.py::test_translation_does_not_hold_incomplete_speech`); **Run 2 (`pytest_run2.log`):** **`177 passed, 1 skipped`** (`561.62 s`, `0` failed); **Run 3 (`pytest_full.log`):** **`176 passed, 1 failed, 1 skipped`** (`587.67 s`, `test_transcription_stability.py::test_transcripts_stay_faithful_as_audio_accumulates`); aggregate = **`529 / 531` = `99.62%`** runnable passes overall (all `17/17` `tests/test_prepilot_contracts.py`, Study Mode, extraction, fusion, overlay, and UI contracts passed `3/3`; compared to prior `6b4efa8` baseline of `476 / 480` = `99.17%` across `161` items / `29` modules).
+- **Test Suite Pass Rate (182 Collected Items / 30 Modules, 3 Consecutive Runs):** Across 3 consecutive post-cleanup runs against live `llama-server` (`181` runnable + `1` intentional skip `tests/test_conversation.py::test_thinking_pause_is_held`): **Run 1 (`pytest_run1.log`):** **`180 passed, 1 failed, 1 skipped`** (`637.10 s`, `test_mode_switch.py::test_mode_switch_state_transitions_and_subsequent_utterances`); **Run 2 (`pytest_run2.log`):** **`181 passed, 1 skipped`** (`645.74 s`, `0` failed); **Run 3 (`pytest_full.log`):** **`181 passed, 1 skipped`** (`645.86 s`, `0` failed); aggregate = **`542 / 543` = `99.82%`** runnable passes overall (flaky test in this series: `test_mode_switch_state_transitions_and_subsequent_utterances` **`2/3` = `66.7%`**; prior 3-run `178`-item baseline saw `2/3` flakes on `test_transcription_stability.py::test_transcripts_stay_faithful_as_audio_accumulates` [`capital_france: heard=None`] and `test_translation.py::test_translation_does_not_hold_incomplete_speech` — both `3/3` here, while voice-path ASR/intent misses remain an explicit stochastic limitation; all `21/21` `tests/test_prepilot_contracts.py` passed `3/3`; compared to prior `6b4efa8` baseline of `476/480 = 99.17%` across `161` items / `29` modules).
 - **Core Conversational Latency (TTFA, 30-Turn Alternating Benchmark):**
   - **Loop OFF:** **`1.920s`** mean / **`1.622s`** p50 / **`3.545s`** p95 (95% CI: [1.663s, 2.213s], N=30 turns; evidence: `evidence/voice_ttfa_summary.json`).
   - **Loop ON Unmitigated:** **`1.739s`** mean / **`1.514s`** p50 / **`3.612s`** p95 (95% CI: [1.467s, 2.066s], N=30 turns).
@@ -35,43 +35,43 @@ This document serves as the primary empirical record for all operational paramet
 
 ## 2. Test Suite Execution & Coverage Audit
 
-The automated test suite (`.\.venv\Scripts\python.exe -m pytest`) was executed across all **30 test modules (178 collected items: 177 runnable + 1 skipped)** covering conversational, multimodal extraction, fusion, honest-failure/schema contracts, strict-local privacy lock, Study Mode integration, UI state/binding contracts, and failure-recovery subsystems (Run 3 saved in `evidence/pytest_full.log`; Runs 1–2 in `evidence/pytest_run1.log`, `evidence/pytest_run2.log`).
+The automated test suite (`.\.venv\Scripts\python.exe -m pytest`) was executed across all **30 test modules (182 collected items: 181 runnable + 1 skipped)** covering conversational, multimodal extraction, fusion, honest-failure/schema/explanation-grounding/breathing contracts, strict-local privacy lock, Study Mode integration, UI state/binding contracts, and failure-recovery subsystems (Run 3 saved in `evidence/pytest_full.log`; Runs 1–2 in `evidence/pytest_run1.log`, `evidence/pytest_run2.log`).
 
-### 2.1 Test Module Breakdown (178 Collected Items; Run 3 Saved in `evidence/pytest_full.log`)
+### 2.1 Test Module Breakdown (182 Collected Items; Run 3 Saved in `evidence/pytest_full.log`)
 
 | Test Module | Test Focus | Passed (Run 3) | Failed (3-Run Note) | Skipped | Status |
 |:---|:---|:---:|:---:|:---:|:---:|
 | `test_camera_states.py` | Camera state machine (live, off, denied, busy, autoplay) | 6 | 0 | 0 | **PASS** |
-| `test_diagnostics_redesign.py` | Live camera hero, 468 mesh overlay alignment, toggle, mute, end session | 3 | 0 | 0 | **PASS** |
-| `test_prepilot_contracts.py` | Honest SLM failure/schema validation (`-2`), truthful features/units, `PARLOR_STRICT_LOCAL=1` lock, Study `pilot` group/session pairing, tightened Pilot Gate (`95%/90%/<5%`), `StreamParser`/UI state checks | 17 | 0 | 0 | **PASS (3/3)** |
+| `test_diagnostics_redesign.py` | Live camera hero, 468 mesh overlay alignment (`tmp_path` screenshots), toggle, mute, end session | 3 | 0 | 0 | **PASS** |
+| `test_prepilot_contracts.py` | Honest SLM failure/schema validation (`-2`), `validate_explanation_grounding`, Box Breathing UI/card parity, truthful features/units, `PARLOR_STRICT_LOCAL=1` lock, Study/calibration/EMA/Pilot Gate contracts | 21 | 0 | 0 | **PASS (3/3)** |
 | `test_study_live_integration.py` | Zero-mock real Facial/Vocal/SLM -> WS -> Study JSONL | 1 | 0 | 0 | **PASS** |
-| `test_study_and_ui_contracts.py` | EMA insufficient exclusion, `pilot_check`, baseline used flag, WS suppression, UI contracts | 5 | 0 | 0 | **PASS** |
+| `test_study_and_ui_contracts.py` | EMA insufficient exclusion, `pilot_check`, baseline used flag, WS suppression, UI contracts | 6 | 0 | 0 | **PASS** |
 | `test_study_playwright.py` | `[SIMULATED UI]` Strict QA block, telemetry-only Step 2, flow | 3 | 0 | 0 | **PASS** |
 | `test_ui_diagnostics.py` | Camera init stability, drawer toggle under load | 1 | 0 | 0 | **PASS** |
 | `test_ui_mic_mute.py` | DOM element warning state on audio track disable | 1 | 0 | 0 | **PASS** |
 | `test_conversation.py` | Turn completion, held audio, speech streaming, camera grounding | 13 | 0 | 1* | **PASS** |
 | `test_delegation.py` | Background reasoner delegation, concurrent chat, error recovery | 6 | 0 | 0 | **PASS** |
-| `test_demo_mode.py` | Labeled Demo mode telemetry isolation and triggers | 3 | 0 | 0 | **PASS** |
+| `test_demo_mode.py` | Labeled Demo mode telemetry isolation, Box Breathing card, triggers | 3 | 0 | 0 | **PASS** |
 | `test_elapsed.py` | Silence gap perception, coarse duration buckets, time-note prompts | 10 | 0 | 0 | **PASS (3/3)** |
-| `test_extraction_pipelines.py` | MediaPipe FaceMesh AUs, pose bounds, Librosa/SciPy vocal DSP, zero-signal | 8 | 0 | 0 | **PASS** |
+| `test_extraction_pipelines.py` | MediaPipe FaceMesh AUs, pose bounds, NumPy/SciPy vocal DSP, zero-signal | 8 | 0 | 0 | **PASS** |
 | `test_fusion.py` | Temporal feature fusion, baseline normalization, rolling prompt | 2 | 0 | 0 | **PASS** |
 | `test_history.py` | Context rotation, cache preservation, slot memory bounds | 13 | 0 | 0 | **PASS** |
 | `test_listen.py` | Quiet listen scribe, silence preservation, voice exit command | 4 | 0 | 0 | **PASS** |
 | `test_llama_startup.py` | Binary selection, build floor validation, health watchdog | 7 | 0 | 0 | **PASS** |
 | `test_mic_mute.py` | Browser track mute detection, visual amber state synchronization | 2 | 0 | 0 | **PASS** |
-| `test_mode_switch.py` | State transitions, watchdog resets, queue clearing across modes | 5 | 0 | 0 | **PASS** |
+| `test_mode_switch.py` | State transitions, watchdog resets, queue clearing across modes | 5 | 0 (Run 1: 1 failed `test_mode_switch_state_transitions_and_subsequent_utterances`) | 0 | **93.3% mod (`2/3` test)** |
 | `test_overlay_transform.py` | Python/JS landmark coordinate mapping parity across ratios | 5 | 0 | 0 | **PASS** |
 | `test_phase2_resilience.py` | Single-session locking, engine health checks, sensor fallbacks | 3 | 0 | 0 | **PASS** |
-| `test_phase3_interventions.py` | Multi-cycle trigger requirement, sensitivity scaling, interventions | 4 | 0 | 0 | **PASS** |
+| `test_phase3_interventions.py` | Multi-cycle trigger requirement, sensitivity scaling, Box Breathing card | 4 | 0 | 0 | **PASS** |
 | `test_phase5_live_wellness.py` | Live loop, honesty under zero signal, SLM offline fallback, snooze | 6 | 0 | 0 | **PASS** |
 | `test_robustness.py` | Audio glitch handling, barge-in interrupt abort, turn queueing | 6 | 0 | 0 | **PASS** |
 | `test_stream_parser.py` | Markdown strip, imitation tag cuts, instruction echo protection | 18 | 0 | 0 | **PASS** |
 | `test_study_mode.py` | Consent, cohorts, StudyStorage sanitization, Pilot Gate, snapshots | 13 | 0 | 0 | **PASS** |
 | `test_timer.py` | Timer setting, cancellation, background alarm in all modes | 3 | 0 | 0 | **PASS** |
-| `test_transcription_stability.py`| Audio accumulator integrity, non-speech filtering | 2 | 1 (Run 3 turn 7 `capital_france: heard=None`; passed Runs 1–2) | 0 | **88.9% (8/9)** |
-| `test_translation.py` | Translation mode activation, non-answering restatement, spoken exit | 4 | 0 (Run 1 incomplete-speech fallback; passed Runs 2–3) | 0 | **91.7% (11/12)** |
+| `test_transcription_stability.py`| Audio accumulator integrity, non-speech filtering | 3 | 0 (`3/3` here; `2/3` in prior baseline on ASR turn 7 miss) | 0 | **PASS (ASR limitation noted)** |
+| `test_translation.py` | Translation mode activation, non-answering restatement, spoken exit | 4 | 0 (`3/3` here; `2/3` in prior baseline) | 0 | **PASS** |
 | `test_z_failure.py` | Mid-session `llama-server` crash recovery and client release | 1 | 0 | 0 | **PASS** |
-| **TOTAL** | **Full System Integration Suite (Run 3 / 3-Run Aggregate)** | **176** | **1 (Run 1: 1, Run 2: 0, Run 3: 1)** | **1** | **99.62% 3-Run (529/531)** |
+| **TOTAL** | **Full System Integration Suite (Run 3 / 3-Run Aggregate)** | **181** | **0 (Run 1: 1, Run 2: 0, Run 3: 0)** | **1** | **99.82% 3-Run (542/543)** |
 
 ### 2.2 Test Suite Evolution & Skipped Test Audit
 - **Why 42 Tests Previously Skipped:** In initial diagnostics, 42 E2E tests were skipped with WebSocket close code 1011 because `llama-server` was not yet installed on system PATH, and Gemma 4 E2B GGUF weights were not present locally. Following installation of llama.cpp b12015 with CUDA 12.4 and GGUF weight caching, all 42 E2E integration tests executed.

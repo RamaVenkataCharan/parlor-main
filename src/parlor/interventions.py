@@ -1,7 +1,7 @@
 """Local Micro-Intervention Generator.
 
 Generates personalized interventions across four core categories:
-1. Guided Breathing Exercises (4-7-8 Box Breathing)
+1. Guided Breathing Exercises (2-Minute Box Breathing)
 2. Short Movement & Rest Breaks
 3. Sensory Mindfulness Grounding (5-4-3-2-1 Method)
 4. Motivational & Cognitive Reset Prompts
@@ -16,15 +16,15 @@ from typing import Dict, Any, List
 
 TEMPLATES = {
     "guided_breathing": {
-        "title": "Guided 4-7-8 Breathing Exercise",
+        "title": "2-Minute Box Breathing",
         "category": "Guided Breathing",
         "icon": "🫁",
-        "action_label": "Start 1-Min Breathing",
+        "action_label": "Start 2-Min Box Breathing",
         "steps": [
-            "Inhale deeply through your nose for 4 seconds.",
-            "Hold your breath gently for 7 seconds.",
-            "Exhale slowly and completely through your mouth for 8 seconds.",
-            "Repeat this cycle 4 times to relax your nervous system."
+            "Inhale steadily through your nose for 4 seconds.",
+            "Hold your breath gently for 4 seconds.",
+            "Exhale smoothly and steadily for 4 seconds.",
+            "Hold for 4 seconds and repeat this 4-4-4-4 cycle for 2 minutes (7 cycles)."
         ]
     },
     "short_break": {
@@ -124,5 +124,7 @@ class InterventionGenerator:
             "slm_drivers": drivers,
             "stress_level": slm_output.get("stress_level", "Moderate (Tier 1)"),
             "confidence_score": slm_output.get("confidence_score", 0.90),
-            "ambiguity_note": slm_output.get("ambiguity_note", None)
+            "ambiguity_note": slm_output.get("ambiguity_note", None),
+            "grounding_valid": bool(slm_output.get("grounding_valid", True)),
+            "ungrounded_claims": list(slm_output.get("ungrounded_claims") or []),
         }

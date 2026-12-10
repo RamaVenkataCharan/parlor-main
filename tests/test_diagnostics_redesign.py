@@ -267,7 +267,7 @@ def test_mesh_topology_endpoint_returns_canonical_connections(server):
     assert len(topo["lips"]) >= 30
 
 
-def test_diagnostics_live_mesh_movement_resize_toggle_leave_mute_end_session(server, browser: Browser):
+def test_diagnostics_live_mesh_movement_resize_toggle_leave_mute_end_session(server, browser: Browser, tmp_path: Path):
     """Verify full live Diagnostics flow against real backend & real FacialExtractor."""
     http_url = _server_http_url(server)
     init_script = _build_virtual_media_script(_portrait_data_uri())
@@ -321,9 +321,8 @@ def test_diagnostics_live_mesh_movement_resize_toggle_leave_mute_end_session(ser
         }""")
         assert 0.55 <= layout_ratio <= 0.63, f"Expected ~60% hero width, got {layout_ratio:.3f}"
 
-        # Capture live desktop screenshot with real mesh on face for visual inspection
-        EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
-        page.screenshot(path=str(EVIDENCE_DIR / "diagnostics_redesign_desktop.png"))
+        # Capture live desktop screenshot in pytest tmp_path (keep repo evidence free of face PNGs)
+        page.screenshot(path=str(tmp_path / "diagnostics_redesign_desktop.png"))
 
         # 2. Moving left, right, and turning head keeps mesh aligned with mirrored display
         page.evaluate("() => window.__PARLOR_TEST_CAM.setMode('left')")
@@ -379,7 +378,7 @@ def test_diagnostics_live_mesh_movement_resize_toggle_leave_mute_end_session(ser
         page.wait_for_timeout(600)
         hd_overlay = _wait_for_overlay_count(page, min_count=40, timeout_s=8.0)
         assert 0.38 <= hd_overlay["cxNorm"] <= 0.62
-        page.screenshot(path=str(EVIDENCE_DIR / "diagnostics_redesign_1080p.png"))
+        page.screenshot(path=str(tmp_path / "diagnostics_redesign_1080p.png"))
 
         page.set_viewport_size({"width": 1080, "height": 760})
         page.wait_for_timeout(600)
@@ -402,7 +401,7 @@ def test_diagnostics_live_mesh_movement_resize_toggle_leave_mute_end_session(ser
         }""")
         assert mobile_check["overflow"] is False
         assert mobile_check["camTop"] < mobile_check["facialTop"], "Camera should stack first on mobile"
-        page.screenshot(path=str(EVIDENCE_DIR / "diagnostics_redesign_mobile.png"))
+        page.screenshot(path=str(tmp_path / "diagnostics_redesign_mobile.png"))
 
         # Restore desktop viewport
         page.set_viewport_size({"width": 1440, "height": 900})

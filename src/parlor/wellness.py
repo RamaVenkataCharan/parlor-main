@@ -146,8 +146,326 @@ def build_unavailable_slm_output(reason: str, detail: str = "") -> Dict[str, Any
     }
 
 
-def validate_slm_output(parsed: Any) -> Tuple[bool, Optional[Dict[str, Any]], Optional[str]]:
-    """Validate SLM JSON keys, field types, allowed tier labels, and confidence score bounds [0.0, 1.0]."""
+_UNMEASURED_CLAIM_PATTERNS: Tuple[Tuple[str, re.Pattern], ...] = (
+    (
+        "unmeasured_claim:sympathetic_nervous_system",
+        re.compile(
+            r"\bsympathetic(?:\s+nervous)?\s+system(?:\s+(?:activation|arousal|response|activity|tone))?"
+            r"|\bsympathetic\s+(?:activation|arousal|response|tone)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "unmeasured_claim:parasympathetic_nervous_system",
+        re.compile(
+            r"\bparasympathetic(?:\s+(?:nervous\s+system|activation|withdrawal|response|tone))?\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "unmeasured_claim:autonomic_nervous_system",
+        re.compile(
+            r"\bautonomic(?:\s+nervous\s+system)?(?:\s+(?:activation|arousal|response|dysregulation|activity|tone))?"
+            r"|\bautonomic\s+arousal\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "unmeasured_claim:vagal_or_hpa_or_fight_flight",
+        re.compile(r"\bvagal(?:\s+tone|\s+activity)?\b|\bhpa\s+axis\b|\bfight[- ]or[- ]flight(?:\s+response)?\b", re.IGNORECASE),
+    ),
+    (
+        "unmeasured_claim:stress_hormones",
+        re.compile(r"\b(?:cortisol|adrenaline|epinephrine|norepinephrine|dopamine|serotonin|oxytocin)\b", re.IGNORECASE),
+    ),
+    (
+        "unmeasured_claim:cardiovascular",
+        re.compile(
+            r"\b(?:heart\s+rate\s+variability|\bhrv\b|heart\s+rate|pulse\s+rate|blood\s+pressure|tachycardia|cardiac\s+(?:output|rate)|\bbpm\b)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "unmeasured_claim:electrodermal",
+        re.compile(
+            r"\b(?:skin\s+conductance|galvanic\s+skin|\bgsr\b|\beda\b|electrodermal(?:\s+activity)?|perspiration|sweat\s+glands?)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "unmeasured_claim:pupillometry",
+        re.compile(r"\bpupil(?:lary)?\s+(?:dilation|constriction|size|response)\b", re.IGNORECASE),
+    ),
+    (
+        "unmeasured_claim:respiratory_rate",
+        re.compile(r"\b(?:respiratory\s+rate|breathing\s+rate|hyperventilat(?:ion|ing))\b", re.IGNORECASE),
+    ),
+    (
+        "unmeasured_claim:jaw_tension_unmeasured",
+        re.compile(r"\b(?:jaw\s+(?:tension|clench(?:ing|ed)?|tightness|bracing)|clenched\s+jaw|masseter|\btmj\b)\b", re.IGNORECASE),
+    ),
+    (
+        "unmeasured_claim:clinical_diagnosis",
+        re.compile(r"\b(?:major\s+depressive|depression|anxiety\s+disorder|panic\s+attack|hypertension|ptsd)\b", re.IGNORECASE),
+    ),
+)
+
+_FACIAL_CLAIM_RE = re.compile(
+    r"\b(?:au0?4|au0?7|au15|au20|brow\s+furrow|lid\s+tightener|squint(?:ing)?|"
+    r"lip\s+depressor|lip\s+stretch(?:er)?|eye\s+aspect\s+ratio|\bear\b|head\s+(?:pitch|yaw|roll))\b",
+    re.IGNORECASE,
+)
+_VOCAL_CLAIM_RE = re.compile(
+    r"\b(?:f0\s*(?:mean|delta|sd|std|variability|baseline)?|pitch\s+(?:mean|delta|shift|variability|sd|std|baseline)|"
+    r"jitter|shimmer|voice\s+steadiness|steadiness|speech\s+pace|bursts/s|vocal\s+tension|rms\s+energy)\b",
+    re.IGNORECASE,
+)
+_ABSENCE_QUALIFIER_RE = re.compile(
+    r"\b(?:not\s+detected|no\s+(?:fac(?:e|ial)|speech|vocal|audio)|absent|unavailable|missing|silent|silence|poor\s+lighting)\b",
+    re.IGNORECASE,
+)
+
+# Metric regexes ordered longest/most specific first so compound labels bind cleanly before shorter aliases.
+_GROUNDING_METRIC_SPECS: Tuple[Tuple[str, re.Pattern, float, float], ...] = (
+    ("au04", re.compile(r"\bau0?4(?:\s+brow\s+furrow)?\b|\bbrow\s+furrow\b", re.I), 0.06, 0.10),
+    ("au07", re.compile(r"\bau0?7(?:\s+lid\s+tightener)?\b|\blid\s+tightener\b|\beye\s+squint(?:ing)?\b", re.I), 0.06, 0.10),
+    ("au15", re.compile(r"\bau15(?:\s+lip\s+(?:corner\s+)?depressor)?\b|\blip\s+(?:corner\s+)?depress(?:or|ion)\b", re.I), 0.06, 0.10),
+    ("au20", re.compile(r"\bau20(?:\s+(?:horizontal\s+)?lip\s+stretch(?:er)?)?\b|\b(?:horizontal\s+)?lip\s+stretch(?:er)?\b", re.I), 0.06, 0.10),
+    ("ear", re.compile(r"\beye\s+aspect\s+ratio(?:\s*\(\s*ear\s*\))?\b|\bear\b", re.I), 0.05, 0.12),
+    ("head_pitch", re.compile(r"\bhead\s+pitch\b", re.I), 2.0, 0.10),
+    ("head_yaw", re.compile(r"\b(?:head\s+)?yaw\b", re.I), 2.0, 0.10),
+    ("head_roll", re.compile(r"\b(?:head\s+)?roll\b", re.I), 2.0, 0.10),
+    ("rms_energy", re.compile(r"\brms\s+energy\b", re.I), 0.02, 0.15),
+    ("f0_delta_hz", re.compile(r"\b(?:baseline\s+)?pitch\s+(?:shift\s+)?delta\b|\bpitch\s+shift\b|\bf0\s+delta\b|\bpitch\s+change\b", re.I), 3.0, 0.08),
+    ("f0_std_hz", re.compile(r"\bpitch\s+variability\b|\b(?:within[- ]window\s+)?f0\s+(?:sd|std|variability)\b", re.I), 2.5, 0.10),
+    ("f0_baseline_hz", re.compile(r"\bbaseline\s+(?:pitch|f0)\b|\b(?:pitch|f0)\s+baseline\b", re.I), 3.0, 0.05),
+    ("f0_mean_hz", re.compile(r"\bpitch\s+mean(?:\s*\(\s*f0\s*\))?\b|\bf0\s+mean\b|\bf0_mean_hz\b", re.I), 3.0, 0.05),
+    ("jitter_local_pct", re.compile(r"\b(?:local\s+)?jitter\b|\bjitter_local(?:_pct)?\b", re.I), 0.20, 0.10),
+    ("shimmer_local_pct", re.compile(r"\b(?:local\s+)?shimmer\b|\bshimmer_local(?:_pct)?\b", re.I), 0.25, 0.10),
+    ("voice_steadiness", re.compile(r"\bvoice\s+steadiness(?:\s+index)?\b|\bsteadiness(?:\s+index)?\b", re.I), 0.06, 0.10),
+    ("speech_pace_relative", re.compile(r"\bspeech\s+pace\b|\bspeech_pace_relative\b", re.I), 0.30, 0.10),
+    ("pause_ratio", re.compile(r"\bpause\s+ratio\b", re.I), 0.08, 0.12),
+    ("vocal_tension_index", re.compile(r"\bvocal\s+tension(?:\s+index)?\b", re.I), 0.06, 0.10),
+)
+
+_NUMBER_RE = re.compile(r"([+-]?\d+(?:\.\d+)?)")
+_THRESHOLD_PREFIX_RE = re.compile(
+    r"(?:[<>]=?|\b(?:normal|threshold|thresh|vs\.?|above|below|exceed(?:s|ed|ing)?|greater\s+than|less\s+than|between|range|expected|baseline)\s*(?:\(|of|is|was|:)?\s*)$",
+    re.I,
+)
+_DANGLING_TAIL_RE = re.compile(
+    r"(?:,?\s*\b(?:and|or|with|as\s+well\s+as|reflect(?:s|ed|ing)?|indicat(?:es?|ed|ing)|suggest(?:s|ed|ing)|"
+    r"signal(?:s|ed|ing)?|show(?:s|n|ing)?|caus(?:es?|ed|ing)|point(?:s|ed|ing)?\s+to|due\s+to|driven\s+by|"
+    r"associated\s+with|characterized\s+by|for|of|by|to|in|from|is|are|the|a|an))+\s*$",
+    re.I,
+)
+
+
+def _extract_grounding_metrics(agg_features: Optional[Dict[str, Any]]) -> Dict[str, float]:
+    """Extract canonical numeric metric values from aggregated (or test fixture) feature dicts."""
+    if not isinstance(agg_features, dict):
+        return {}
+    out: Dict[str, float] = {}
+
+    def _first_num(*keys: str) -> Optional[float]:
+        for k in keys:
+            v = agg_features.get(k)
+            if v is not None and not isinstance(v, bool) and isinstance(v, (int, float)) and math.isfinite(float(v)):
+                return float(v)
+        return None
+
+    mapping = {
+        "au04": ("au04_brow_furrow", "au04"),
+        "au07": ("au07_lid_tightener", "au07"),
+        "au15": ("au15_lip_depressor", "au15"),
+        "au20": ("au20_lip_stretcher", "au20"),
+        "ear": ("ear",),
+        "head_pitch": ("head_pitch", "pose_pitch"),
+        "head_yaw": ("head_yaw", "pose_yaw"),
+        "head_roll": ("head_roll", "pose_roll"),
+        "rms_energy": ("rms_energy",),
+        "f0_mean_hz": ("f0_mean_hz",),
+        "f0_baseline_hz": ("f0_baseline_hz",),
+        "f0_delta_hz": ("f0_delta_hz", "pitch_delta_hz"),
+        "f0_std_hz": ("f0_std_hz",),
+        "jitter_local_pct": ("jitter_local_pct", "jitter_local", "jitter_pct"),
+        "shimmer_local_pct": ("shimmer_local_pct", "shimmer_local", "shimmer_pct"),
+        "voice_steadiness": ("voice_steadiness", "steadiness"),
+        "speech_pace_relative": ("speech_pace_relative", "speech_pace"),
+        "pause_ratio": ("pause_ratio",),
+        "vocal_tension_index": ("vocal_tension_index",),
+    }
+    for canonical, keys in mapping.items():
+        val = _first_num(*keys)
+        if val is not None:
+            out[canonical] = val
+
+    if "f0_delta_hz" not in out and "f0_mean_hz" in out and "f0_baseline_hz" in out:
+        if agg_features.get("speech_detected", True):
+            out["f0_delta_hz"] = round(out["f0_mean_hz"] - out["f0_baseline_hz"], 1)
+    if "voice_steadiness" not in out and agg_features.get("speech_detected") and ("jitter_local_pct" in out or "shimmer_local_pct" in out):
+        j = out.get("jitter_local_pct", 0.0)
+        s = out.get("shimmer_local_pct", 0.0)
+        out["voice_steadiness"] = round(max(0.0, min(1.0, 1.0 - ((j * 4.0 + s * 3.0) / 100.0))), 3)
+    return out
+
+
+def _sanitize_grounding_text(
+    text: str,
+    agg_features: Optional[Dict[str, Any]],
+    metrics: Dict[str, float],
+) -> Tuple[str, List[str]]:
+    """Verify physiological/modality/numeric claims in a reasoning string; strip ungrounded clauses or sentences."""
+    if not text or not text.strip():
+        return text, []
+
+    flags: List[str] = []
+    sentences = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"\'\(\[])", text.strip())
+    kept_sentences: List[str] = []
+
+    face_absent = isinstance(agg_features, dict) and ("face_detected" in agg_features) and (not bool(agg_features.get("face_detected")))
+    speech_absent = isinstance(agg_features, dict) and ("speech_detected" in agg_features) and (not bool(agg_features.get("speech_detected")))
+
+    for raw_sent in sentences:
+        sent = raw_sent.strip()
+        if not sent:
+            continue
+        drop_sentence = False
+
+        # 1. Strip unmeasured physiological / anatomical / diagnostic phrases
+        for label, pat in _UNMEASURED_CLAIM_PATTERNS:
+            matches = list(pat.finditer(sent))
+            if matches:
+                for m in matches:
+                    flags.append(f"{label} ({m.group(0)})")
+                strip_re = re.compile(
+                    r"(?:,\s*(?:suggesting|indicating|reflecting|causing|pointing\s+to|potentially|with|and|or)\s+|"
+                    r"\s+(?:and|or|with|suggesting|indicating|reflecting|causing)\s+)?"
+                    r"(?:potential(?:ly)?\s+|possible\s+|likely\s+|heightened\s+|elevated\s+|increased\s+|acute\s+|chronic\s+)*"
+                    r"(?:" + pat.pattern + r")",
+                    re.IGNORECASE,
+                )
+                sent = strip_re.sub("", sent)
+
+        sent = re.sub(r"\(\s*(?:e\.?g\.?,?\s*)?\)", "", sent)
+        sent = re.sub(r"\s{2,}", " ", sent).strip()
+        sent = re.sub(r"\s+([.,;!?])", r"\1", sent)
+        sent = re.sub(r",\s*\.", ".", sent)
+        sent = re.sub(r"^(?:and|or|with|by|of|is|are)\s+", "", sent, flags=re.IGNORECASE).strip()
+
+        # Trim trailing dangling verbs/conjunctions left by stripping an unmeasured predicate phrase
+        end_punct = "." if not sent or sent[-1] not in ".!?" else sent[-1]
+        core = sent.rstrip(".!? ").strip()
+        cleaned_core = _DANGLING_TAIL_RE.sub("", core).rstrip(",;: ").strip()
+        if len(cleaned_core) < 12 or not re.search(r"[a-zA-Z]{2,}", cleaned_core):
+            drop_sentence = True
+        else:
+            sent = cleaned_core + end_punct
+
+        # 2. Check missing-modality hallucinations
+        if not drop_sentence and face_absent and _FACIAL_CLAIM_RE.search(sent) and not _ABSENCE_QUALIFIER_RE.search(sent):
+            flags.append(f"missing_modality_facial: {sent}")
+            drop_sentence = True
+        if not drop_sentence and speech_absent and _VOCAL_CLAIM_RE.search(sent) and not _ABSENCE_QUALIFIER_RE.search(sent):
+            flags.append(f"missing_modality_vocal: {sent}")
+            drop_sentence = True
+
+        # 3. Check paired numeric biomarker claims against actual input values
+        if not drop_sentence and metrics:
+            # Find all metric label spans in this sentence so slice bounds don't bleed across metrics
+            spans: List[Tuple[int, int, str, float, float]] = []
+            occupied: List[Tuple[int, int]] = []
+            for key, pat, abs_tol, rel_tol in _GROUNDING_METRIC_SPECS:
+                if key not in metrics:
+                    continue
+                for m in pat.finditer(sent):
+                    s0, s1 = m.start(), m.end()
+                    if any(not (s1 <= a0 or s0 >= a1) for a0, a1 in occupied):
+                        continue
+                    occupied.append((s0, s1))
+                    spans.append((s0, s1, key, abs_tol, rel_tol))
+            spans.sort(key=lambda item: item[0])
+
+            for idx, (_s0, s1, key, abs_tol, rel_tol) in enumerate(spans):
+                actual = metrics[key]
+                next_metric_start = spans[idx + 1][0] if idx + 1 < len(spans) else len(sent)
+                tail_end = min(len(sent), s1 + 48, next_metric_start)
+                tail = sent[s1:tail_end]
+                for num_m in _NUMBER_RE.finditer(tail):
+                    n0, n1 = num_m.start(), num_m.end()
+                    prefix = tail[:n0]
+                    suffix = tail[n1:]
+                    if _THRESHOLD_PREFIX_RE.search(prefix):
+                        continue
+                    if re.match(r"^\s*[-–]\s*\d", suffix) or re.match(r"^\s*khz\b", suffix, re.IGNORECASE):
+                        continue
+                    # Do not grab a sample count / tier number in unrelated parenthetical text
+                    if re.search(r"\b(?:samples?|tier|cycles?|seconds?|sec|mins?|minutes?)\b", suffix[:18], re.IGNORECASE):
+                        continue
+                    claimed = float(num_m.group(1))
+                    tol = max(abs_tol, rel_tol * abs(actual))
+                    if abs(claimed - actual) > tol:
+                        flags.append(f"numeric_mismatch:{key} claimed={claimed} measured={actual}")
+                        drop_sentence = True
+                    break
+                if drop_sentence:
+                    break
+
+        if not drop_sentence:
+            kept_sentences.append(sent)
+
+    return " ".join(kept_sentences).strip(), flags
+
+
+def validate_explanation_grounding(
+    slm_output: Dict[str, Any],
+    agg_features: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Check SLM explanation & ambiguity notes against measured input features, stripping ungrounded claims while keeping primary_drivers."""
+    validated = dict(slm_output)
+    metrics = _extract_grounding_metrics(agg_features)
+    prior_flags = [
+        str(item) for item in (validated.get("ungrounded_claims") or []) if isinstance(item, str) and item.strip()
+    ]
+    all_flags: List[str] = list(prior_flags)
+
+    raw_reasoning = str(validated.get("explainable_reasoning") or "").strip()
+    cleaned_reasoning, r_flags = _sanitize_grounding_text(raw_reasoning, agg_features, metrics)
+    all_flags.extend(r_flags)
+
+    if not cleaned_reasoning:
+        drivers = [d for d in (validated.get("primary_drivers") or []) if isinstance(d, str) and d.strip()]
+        if drivers:
+            cleaned_reasoning = f"Grounded measured drivers: {'; '.join(drivers)}."
+        else:
+            cleaned_reasoning = "Assessment grounded only in measured facial and vocal telemetry."
+
+    validated["explainable_reasoning"] = cleaned_reasoning
+
+    raw_amb = validated.get("ambiguity_note")
+    if isinstance(raw_amb, str) and raw_amb.strip():
+        cleaned_amb, a_flags = _sanitize_grounding_text(raw_amb, agg_features, metrics)
+        all_flags.extend(a_flags)
+        validated["ambiguity_note"] = cleaned_amb if cleaned_amb else None
+
+    # Deduplicate flags while preserving insertion order
+    seen = set()
+    unique_flags: List[str] = []
+    for f in all_flags:
+        if f not in seen:
+            seen.add(f)
+            unique_flags.append(f)
+
+    validated["ungrounded_claims"] = unique_flags
+    validated["grounding_valid"] = len(unique_flags) == 0
+    return validated
+
+
+def validate_slm_output(
+    parsed: Any,
+    agg_features: Optional[Dict[str, Any]] = None,
+) -> Tuple[bool, Optional[Dict[str, Any]], Optional[str]]:
+    """Validate SLM JSON keys, field types, allowed tier labels, confidence bounds, and explanation grounding."""
     if not isinstance(parsed, dict):
         return False, None, "invalid_payload_type: SLM response must be a JSON object"
 
@@ -194,6 +512,7 @@ def validate_slm_output(parsed: Any) -> Tuple[bool, Optional[Dict[str, Any]], Op
     validated["stress_level"] = canonical_level
     validated["confidence_score"] = round(conf_f, 4)
     validated["assessment_unavailable"] = False
+    validated = validate_explanation_grounding(validated, agg_features=agg_features)
     return True, validated, None
 
 
@@ -369,8 +688,12 @@ class WellnessService:
         except Exception as e:
             print(f"[WELLNESS] Error extracting vocal features: {e}")
 
-    async def _call_slm_reasoning(self, prompt: str) -> Dict[str, Any]:
-        """Calls local llama-server via non-blocking executor with strict JSON and schema validation."""
+    async def _call_slm_reasoning(
+        self,
+        prompt: str,
+        agg_features: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Calls local llama-server via non-blocking executor with strict JSON, schema, and grounding validation."""
         loop = asyncio.get_running_loop()
 
         messages = [
@@ -409,7 +732,7 @@ class WellnessService:
             print(f"[WELLNESS] SLM response JSON decode error: {e}. Raw: {str(raw_response)[:100]}")
             return build_unavailable_slm_output("malformed_json", str(e))
 
-        ok, validated, err_reason = validate_slm_output(parsed)
+        ok, validated, err_reason = validate_slm_output(parsed, agg_features=agg_features)
         if not ok or validated is None:
             print(f"[WELLNESS] SLM schema validation rejected output: {err_reason}")
             reason_code = (err_reason or "invalid_schema").split(":", 1)[0]
@@ -441,6 +764,8 @@ class WellnessService:
             "insufficient_signal": is_insufficient,
             "assessment_unavailable": is_unavailable,
             "unavailable_reason": reason_override or slm_output.get("unavailable_reason"),
+            "grounding_valid": bool(slm_output.get("grounding_valid", True)),
+            "ungrounded_claims": list(slm_output.get("ungrounded_claims") or []),
             "trigger_decision": bool(should_fire),
             "intervention_category": category,
             "meta": meta,
@@ -510,13 +835,13 @@ class WellnessService:
 
         # Reason via local SLM with honest failure & schema validation (never collapse invalid/offline to Calm Tier 0)
         try:
-            slm_output = await self._call_slm_reasoning(prompt)
+            slm_output = await self._call_slm_reasoning(prompt, agg_features=agg)
             if not isinstance(slm_output, dict) or slm_output.get("assessment_unavailable"):
                 self._consecutive_slm_errors += 1
                 if not isinstance(slm_output, dict):
                     slm_output = build_unavailable_slm_output("invalid_payload_type", f"got {type(slm_output).__name__}")
             else:
-                ok, validated, err_reason = validate_slm_output(slm_output)
+                ok, validated, err_reason = validate_slm_output(slm_output, agg_features=agg)
                 if not ok or validated is None:
                     self._consecutive_slm_errors += 1
                     reason_code = (err_reason or "invalid_schema").split(":", 1)[0]

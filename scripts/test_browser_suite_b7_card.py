@@ -261,11 +261,12 @@ def run_b7():
         # Clear cooldown on server via ws or test_wellness_cycle with forced fire
         page.evaluate("""() => {
             showInterventionCard({
-                title: 'Guided 4-7-8 Breathing Exercise',
+                title: '2-Minute Box Breathing',
                 category: 'Guided Breathing',
                 icon: '🫁',
+                action_label: 'Start 2-Min Box Breathing',
                 personalized_note: 'Observed triggers: AU04 Brow Furrow=0.98, Pitch Delta=+92.0Hz',
-                steps: ['Inhale 4s', 'Hold 7s', 'Exhale 8s'],
+                steps: ['Inhale 4s', 'Hold 4s', 'Exhale 4s', 'Hold 4s (7 cycles)'],
                 slm_reasoning: 'Sustained severe tension across rolling windows.',
                 slm_drivers: ['AU04 Brow Furrow=0.98', 'Pitch Delta=+92.0Hz', 'Vocal Tension=0.95'],
                 stress_level: 'High (Tier 2)',

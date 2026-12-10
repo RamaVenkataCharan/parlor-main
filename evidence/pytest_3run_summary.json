@@ -1,0 +1,31 @@
+[
+  {
+    "run": 1,
+    "log": "evidence\\pytest_run1.log",
+    "returncode": 1,
+    "duration_sec": 639.22,
+    "tail": "====== 1 failed, 180 passed, 1 skipped, 4 warnings in 637.10s (0:10:37) =======",
+    "failed": [
+      "FAILED tests/test_mode_switch.py::test_mode_switch_state_transitions_and_subsequent_utterances"
+    ],
+    "skipped_count": 1
+  },
+  {
+    "run": 2,
+    "log": "evidence\\pytest_run2.log",
+    "returncode": 0,
+    "duration_sec": 647.63,
+    "tail": "=========== 181 passed, 1 skipped, 4 warnings in 645.74s (0:10:45) ============",
+    "failed": [],
+    "skipped_count": 1
+  },
+  {
+    "run": 3,
+    "log": "evidence\\pytest_full.log",
+    "returncode": 0,
+    "duration_sec": 647.97,
+    "tail": "=========== 181 passed, 1 skipped, 4 warnings in 645.86s (0:10:45) ============",
+    "failed": [],
+    "skipped_count": 1
+  }
+]

@@ -1,5 +1,5 @@
 {
-  "timestamp_utc": "2026-12-08 16:55:06 UTC",
+  "timestamp_utc": "2026-12-10 16:31:09 UTC",
   "defense_config": {
     "PARLOR_STRICT_LOCAL": "1",
     "REASONER_API_KEY_CONFIGURED_FOR_TEST": true,
@@ -7,7 +7,7 @@
     "web_port": 8831,
     "llama_port": 8832
   },
-  "duration_sec": 6.532,
+  "duration_sec": 11.514,
   "ui_toggle_disabled": true,
   "ui_toggle_checked": false,
   "ui_sublabel": "Strict local-only lock active \u2014 external research blocked",

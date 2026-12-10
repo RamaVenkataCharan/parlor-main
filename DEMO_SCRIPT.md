@@ -67,7 +67,7 @@
   - Wait for consecutive cycles ($N=3$ in Balanced mode).
 - **Expected Behavior:**
   - The **Micro-Intervention Card** animates into view with an audible gentle cue.
-  - Card displays a categorized micro-intervention (e.g., *Box Breathing (4-4-4-4)* or *Guided 4-7-8 Breathing Exercise*).
+  - Card displays the **`2-Minute Box Breathing`** micro-intervention card (`Start 2-Min Box Breathing` -> 4s inhale, 4s hold, 4s exhale, 4s hold for 7 cycles).
   - Click **"Why did this fire?"** to expand the explainable reasoning disclosure:
     - Highlights cited biomarkers: `AU04 Brow Furrow=0.78`, `AU20 Horizontal Lip Stretch=0.68`, `Pitch Delta=+38.2 Hz`.
     - Plain-language explanation: *"Assessed as Moderate/High Stress. Elevated brow furrowing and horizontal lip stretch coincided with pressured vocal cadence and heightened pitch shift."*
@@ -111,6 +111,6 @@
 | Question | Core Defense Answer |
 | :--- | :--- |
 | **"Why not just use fixed thresholds (e.g. if AU04 > 0.5)?"** | Fixed thresholds fail on natural human diversity and cause false-positive fatigue. A singer or expressive speaker triggers pitch thresholds without being stressed; an individual concentrating deeply furrows brows without vocal strain. The SLM evaluates the *confluence* of modalities and cross-modal discrepancies. |
-| **"How is privacy guaranteed?"** | MediaPipe and Librosa process raw audio/video frames in volatile memory on the local machine. Only lightweight numerical vectors pass into the fusion engine. No video frames, audio recordings, or embeddings are ever transmitted externally or written to persistent disk. |
+| **"How is privacy guaranteed?"** | MediaPipe and NumPy/SciPy DSP process raw audio/video frames in volatile memory on the local machine (`PARLOR_STRICT_LOCAL=1`). Only lightweight numerical vectors pass into the fusion engine. No video frames, audio recordings, or face PNGs are transmitted externally or kept in the release archive. |
 | **"Why Gemma / Llama 8B instead of a cloud model?"** | Zero latency penalty from internet hops, 100% offline privacy, zero operational API costs, and immunity to network outages. |
 | **"What is the CPU/GPU footprint?"** | The entire feature extraction and fusion pipeline takes only **~21.5 ms** of CPU time per 8-second cycle (<0.3% CPU utilization). GPU execution for SLM reasoning takes **~2.8s**, comfortably within the 5.0s observation budget. |

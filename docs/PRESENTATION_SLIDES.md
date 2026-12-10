@@ -125,7 +125,7 @@
   - RAM: 16 GB DDR5
 - **Automated Test Suite:**
   - Full regression test suite covering end-to-end conversation, turn gating, delegation, facial/vocal extraction, fusion, and crash resilience.
-  - **Results (3 Consecutive Full Runs of 178 Items / 30 Modules):** **`529 / 531` runnable executions passed (`99.62%`)** across `177` runnable + `1` intentional skip (`evidence/pytest_run1.log` `176/177`, `pytest_run2.log` `177/177`, `pytest_full.log` `176/177`); all `17/17` `tests/test_prepilot_contracts.py`, Study Mode, extraction, fusion, overlay, and UI contract suites passed `3/3` (prior `6b4efa8` baseline: `476/480 = 99.17%` across `161` items / `29` modules).
+  - **Results (3 Consecutive Full Runs of 182 Items / 30 Modules):** **`542 / 543` runnable executions passed (`99.82%`)** across `181` runnable + `1` intentional skip (`evidence/pytest_run1.log` `180/181` failing `test_mode_switch_state_transitions_and_subsequent_utterances`, `pytest_run2.log` `181/181`, `pytest_full.log` `181/181`); `test_mode_switch_state_transitions_and_subsequent_utterances` passed **`2/3` (`66.7%`)**; prior `178`-item baseline saw `2/3` flakes on `test_transcription_stability.py` (`capital_france: heard=None`) & `test_translation.py` (`3/3` here, voice-path ASR miss noted as a limitation); all `21/21` `tests/test_prepilot_contracts.py`, Study Mode, extraction, fusion, overlay, and UI contract suites passed `3/3` (prior `6b4efa8` baseline: `476/480 = 99.17%` across `161` items / `29` modules).
   - *Test Note:* All E2E tests execute live against Gemma 4 E2B; single remaining skip is `test_thinking_pause_is_held` in `tests/test_conversation.py:68` (*"the TTS fixture has finished-sounding falling prosody, which the acoustic classifier correctly reads as complete — real hesitation must be judged live"*).
 
 ---
@@ -143,7 +143,7 @@
 | Wellness SLM Latency (GPU, Conflict CoT, N=5) | **2.79 s mean / 3.95 s p95 / 4.32 s max** (Pooled N=35: 2.23 s mean / 2.46 s linear p95) | $\le 5.0\text{ s}$ (window) | **PASS (+0.68s worst-case)** | `evidence/live_pattern_reasoning.json` |
 | Conversational Turn TTFA (Loop OFF, 30 turns) | **1.920 s mean** (p50: 1.622 s, p95: 3.545 s, CI: [1.66s, 2.21s]) | Baseline isolated voice mode | **MEASURED** | `evidence/voice_ttfa_summary.json` |
 | Conversational Turn TTFA (Loop Mitigated, 30 turns) | **1.774 s mean** (p50: 1.483 s, p95: 3.419 s, CI: [1.51s, 2.08s]) | Interactive threshold $\le 2.00\text{ s}$ | **PASS (No distinguishable cost; CIs overlap)** | `evidence/voice_ttfa_summary.json` |
-| Test Suite Integration (178 Items, 3 Runs) | **`529 / 531` runnable (`99.62%`)** | Run 1 `176/177`, Run 2 `177/177`, Run 3 `176/177` (`1` skipped) | **VERIFIED (99.62%)** | `evidence/pytest_full.log` |
+| Test Suite Integration (182 Items, 3 Runs) | **`542 / 543` runnable (`99.82%`)** | Run 1 `180/181` (`test_mode_switch` `2/3`), Run 2 `181/181`, Run 3 `181/181` (`1` skipped) | **VERIFIED (99.82%)** | `evidence/pytest_full.log` |
 | Outbound Network Sockets | **0 (0.00 KB)** | $0.0\text{ KB}$ | **PASS** | `evidence/netstat_outbound.txt` |
 | Peak VRAM (Session) | **3.90 GB** (3991 MB peak) | 6.0 GB capacity | **PASS** | `evidence/vram_cpu_usage.log` |
 | Host Working Set RAM | **2.42 GB** (`llama-server` 1.84 GB + `python` 0.61 GB; 5.24 GB commit) | 16.0 GB capacity | **PASS** | `evidence/ram_working_set.txt` |
@@ -171,7 +171,7 @@
   - Clean page load in **0.887 s** with 0 console errors.
   - Single-session WebSocket policy (Code 4001 rejects concurrent tab without reconnect loops).
   - Watchdog respawn latency: **6.21 s mean** across 3 mid-session kill trials.
-  - Extended 10-min (`600 s`) DevTools CDP trace: **16.42% main-thread busy**, `1` steady long task (`56.0 ms`), **+0.00 MB JS heap delta** (`9.54 MB -> 9.54 MB`), mean **30.0 FPS**, **0 console errors**, **0 external HAR hosts**, **100/100 Lighthouse Accessibility**, and **0 text `< 12px` / 0 contrast `< 4.5:1`** (`docs/FRONTEND_BINDING_AUDIT.md`, `evidence/ui/state_matrix/`).
+  - Extended 10-min (`600 s`) DevTools CDP trace: **16.42% main-thread busy**, `1` steady long task (`56.0 ms`), **+0.00 MB JS heap delta** (`9.54 MB -> 9.54 MB`), mean **30.0 FPS**, **0 console errors**, **0 external requests**, **100/100 Lighthouse Accessibility**, and **0 text `< 12px` / 0 contrast `< 4.5:1`** (`docs/FRONTEND_BINDING_AUDIT.md`, `evidence/ui/state_matrix/` retaining `11` face-free PNGs).
   - Client storage audit: **0.00 KB** biometric data retained in localStorage or IndexedDB.
   - Live model card proof: 3 cycles of Vector B07_V10 $\rightarrow$ Tier 2 card, driver chips, 2-min box breathing UI countdown timer, snooze 10m, mute toggle, sensitivity switching, and cooldown blocking.
 - **Data Ephemerality:** Raw video frames and audio buffers are processed in volatile memory and immediately discarded. Only anonymized scalar feature vectors and clinical reasoning strings are stored in local SQLite.

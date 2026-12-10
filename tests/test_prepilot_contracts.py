@@ -745,3 +745,135 @@ def test_calibration_simulator_matches_production_trigger_manager():
             prod_fired_ids.append(item["window_id"])
 
     assert [e["window_id"] for e in sim["events"]] == prod_fired_ids == ["w7", "w13"]
+
+
+def test_explanation_grounding_validator_strips_unmeasured_and_mismatched_claims():
+    from parlor.wellness import validate_explanation_grounding, validate_slm_output
+
+    agg = {
+        "face_detected": True,
+        "au04_brow_furrow": 0.96,
+        "au07_lid_tightener": 0.92,
+        "au15_lip_depressor": 0.45,
+        "au20_lip_stretcher": 0.58,
+        "ear": 0.21,
+        "head_pitch": -4.0,
+        "head_yaw": 1.5,
+        "head_roll": 0.5,
+        "speech_detected": True,
+        "rms_energy": 0.085,
+        "f0_mean_hz": 238.0,
+        "f0_baseline_hz": 145.0,
+        "f0_delta_hz": 93.0,
+        "f0_std_hz": 41.2,
+        "jitter_local_pct": 5.4,
+        "shimmer_local_pct": 5.9,
+        "voice_steadiness": 0.607,
+        "speech_pace_relative": 4.9,
+        "pause_ratio": 0.34,
+        "vocal_tension_index": 0.94,
+    }
+    drivers = ["AU04 Brow Furrow (0.96)", "Vocal Tension Index (0.94)", "Baseline Pitch Shift Delta (+93.0 Hz)"]
+
+    # 1. Valid explanation referencing thresholds (>0.5, Normal <1.5%, >1kHz) + matching metrics stays clean
+    clean_slm = {
+        "stress_level": "High (Tier 2)",
+        "primary_drivers": list(drivers),
+        "explainable_reasoning": (
+            "Elevated AU04 Brow Furrow (0.96, vs >0.5 threshold) and Vocal Tension Index (>1kHz ratio: 0.94) "
+            "co-occur with Baseline Pitch Shift Delta (+93.0 Hz) and Local Jitter (5.4%, Normal <1.5%)."
+        ),
+        "confidence_score": 0.95,
+        "ambiguity_note": None,
+    }
+    ok, v_clean, err = validate_slm_output(clean_slm, agg_features=agg)
+    assert ok is True and err is None and v_clean is not None
+    assert v_clean["grounding_valid"] is True
+    assert v_clean["ungrounded_claims"] == []
+    assert v_clean["primary_drivers"] == drivers
+
+    # 2. Unmeasured autonomic/hormonal/cardiovascular/jaw claims stripped while keeping primary_drivers intact
+    autonomic_slm = {
+        "stress_level": "High (Tier 2)",
+        "primary_drivers": list(drivers),
+        "explainable_reasoning": (
+            "Sustained AU04 Brow Furrow (0.96) and Vocal Tension Index (0.94) reflect high behavioral strain "
+            "with possible sympathetic nervous system activation. "
+            "Increased cortisol and jaw tension are also evident."
+        ),
+        "confidence_score": 0.92,
+        "ambiguity_note": "No ambiguity; heart rate variability elevated.",
+    }
+    res_auto = validate_explanation_grounding(autonomic_slm, agg_features=agg)
+    assert res_auto["grounding_valid"] is False
+    assert any("sympathetic_nervous_system" in f for f in res_auto["ungrounded_claims"])
+    assert any("stress_hormones" in f for f in res_auto["ungrounded_claims"])
+    assert any("jaw_tension_unmeasured" in f for f in res_auto["ungrounded_claims"])
+    assert any("cardiovascular" in f for f in res_auto["ungrounded_claims"])
+    assert "sympathetic" not in res_auto["explainable_reasoning"].lower()
+    assert "cortisol" not in res_auto["explainable_reasoning"].lower()
+    assert "jaw tension" not in res_auto["explainable_reasoning"].lower()
+    assert "AU04 Brow Furrow (0.96)" in res_auto["explainable_reasoning"]
+    assert res_auto["primary_drivers"] == drivers
+    assert "heart rate" not in (res_auto.get("ambiguity_note") or "").lower()
+
+    # Idempotent check: validating the stripped output a second time keeps flags & grounding_valid=False
+    res_again = validate_explanation_grounding(res_auto, agg_features=agg)
+    assert res_again["grounding_valid"] is False
+    assert res_again["ungrounded_claims"] == res_auto["ungrounded_claims"]
+
+    # 3. Numeric hallucination mismatch is stripped & flagged, while primary_drivers stay preserved
+    bad_num_slm = {
+        "stress_level": "High (Tier 2)",
+        "primary_drivers": list(drivers),
+        "explainable_reasoning": "AU04 Brow Furrow (0.12) remained flat while Baseline Pitch Shift Delta (-30.0 Hz) dropped.",
+        "confidence_score": 0.90,
+        "ambiguity_note": None,
+    }
+    res_num = validate_explanation_grounding(bad_num_slm, agg_features=agg)
+    assert res_num["grounding_valid"] is False
+    assert any("numeric_mismatch:au04" in f for f in res_num["ungrounded_claims"])
+    assert res_num["primary_drivers"] == drivers
+    assert "Grounded measured drivers:" in res_num["explainable_reasoning"]
+
+    # 4. Missing-modality hallucination when speech_detected=False or face_detected=False
+    no_speech_agg = {**agg, "speech_detected": False, "f0_mean_hz": 0.0, "f0_delta_hz": 0.0, "jitter_local_pct": 0.0}
+    halluc_speech = {
+        "stress_level": "Moderate (Tier 1)",
+        "primary_drivers": ["AU04 Brow Furrow (0.96)"],
+        "explainable_reasoning": "AU04 Brow Furrow (0.96) is elevated. Local Jitter and Speech Pace indicate vocal strain.",
+        "confidence_score": 0.85,
+        "ambiguity_note": None,
+    }
+    res_nomod = validate_explanation_grounding(halluc_speech, agg_features=no_speech_agg)
+    assert res_nomod["grounding_valid"] is False
+    assert any("missing_modality_vocal" in f for f in res_nomod["ungrounded_claims"])
+    assert "AU04 Brow Furrow (0.96)" in res_nomod["explainable_reasoning"]
+    assert "Local Jitter" not in res_nomod["explainable_reasoning"]
+    assert res_nomod["primary_drivers"] == ["AU04 Brow Furrow (0.96)"]
+
+
+def test_breathing_card_and_ui_consistency():
+    from parlor.interventions import InterventionGenerator
+
+    gen = InterventionGenerator()
+    pkg = gen.generate(
+        "guided_breathing",
+        {"stress_level": "Moderate (Tier 1)", "primary_drivers": ["AU04 Brow Furrow=0.72"], "explainable_reasoning": "Elevated brow furrow."},
+    )
+    assert pkg["title"] == "2-Minute Box Breathing"
+    assert pkg["action_label"] == "Start 2-Min Box Breathing"
+    assert len(pkg["steps"]) == 4
+    joined_steps = " ".join(pkg["steps"]).lower()
+    assert "4 seconds" in joined_steps
+    assert "7 cycles" in joined_steps or "2 minutes" in joined_steps
+    assert "4-7-8" not in joined_steps and "7 seconds" not in joined_steps and "8 seconds" not in joined_steps
+
+    html_text = (ROOT / "src" / "parlor" / "web" / "index.html").read_text(encoding="utf-8")
+    js_text = (ROOT / "src" / "parlor" / "web" / "static" / "app.js").read_text(encoding="utf-8")
+    assert "2-Minute Box Breathing" in html_text
+    assert "4-7-8" not in html_text
+    assert "data.action_label" in js_text
+    assert "startBreathingExercise(120)" in js_text
+    assert "4-7-8" not in js_text
+

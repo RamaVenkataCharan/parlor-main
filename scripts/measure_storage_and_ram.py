@@ -64,7 +64,7 @@ def measure_storage():
         for i in range(SAMPLE_CYCLES):
             slm = sample_slm_outputs[i % len(sample_slm_outputs)]
             is_intervention = (i % 50 == 0 and "High" in slm["stress_level"])
-            pkg = {"category": "acute_stress", "title": "Guided 4-7-8 Breathing Exercise"} if is_intervention else None
+            pkg = {"category": "guided_breathing", "title": "2-Minute Box Breathing"} if is_intervention else None
             meta = {"consecutive_count": i % 3, "cycle_index": i, "ema_score": 0.65}
             db.log_assessment(slm, intervention_fired=is_intervention, intervention_pkg=pkg, db_path=test_db_path, meta=meta)
             

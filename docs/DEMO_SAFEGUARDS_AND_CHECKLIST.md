@@ -143,7 +143,7 @@ If a catastrophic hardware failure occurs during the committee review (e.g. lapt
 
 If neither the live hardware nor video playback is preferred by the examiner, Parlor includes a deterministic **Offline Playback & Fallback Utility** (`scripts/offline_demo_playback.py`).
 
-This utility replays the **1,717 genuine historical assessment cycles** logged in `shared_state/wellness_history.db`.
+When a local `shared_state/wellness_history.db` is populated during runtime monitoring, this utility replays logged local assessment cycles (runtime `.db` files are intentionally scrubbed from the clean repo/submission ZIP and auto-created on first run).
 
 ### 4.1 Mode A: Terminal Telemetry Stream (Zero Dependencies)
 Run directly from PowerShell:

@@ -14,7 +14,7 @@ Every user interface state, network exchange, performance envelope, and edge con
 | Test ID | Test Category & Description | DevTools Panel / CDP Interface | Primary Evidence File | Result | Fix Applied |
 | :--- | :--- | :--- | :--- | :---: | :--- |
 | **B1** | Load & Console Integrity | Console & Network (`Page.navigate`) | `evidence/browser/console_load.log` | **PASS** | Clean cache load in 0.887s; zero console errors or uncaught warnings. |
-| **B2** | Network Privacy & Isolation | Network (`Network.exportHAR`) | `evidence/browser/session_privacy.har`<br>`evidence/browser/network_privacy_audit.json` | **PASS (FIXED)** | Discovered external Google Fonts leak (`fonts.googleapis.com`); removed remote CDN tags from `index.html` and configured native system font stack in `style.css`. Re-test confirmed zero outbound network traffic during operation; weights are downloaded once at setup; the optional research mode is the only feature that can call an external API (0 external hosts contacted). |
+| **B2** | Network Privacy & Isolation | Network & Strict-Local Trap (`PARLOR_STRICT_LOCAL=1`) | `evidence/strict_local_privacy_audit.json`<br>`evidence/browser/network_privacy_audit.json` | **PASS (FIXED)** | Removed remote Google Fonts CDN tags from `index.html` and configured system font stack in `style.css`. Re-test and `strict_local_privacy_audit.json` confirmed zero outbound traffic during operation (`0` trap calls, `0` non-local browser requests; initial weights downloaded once at setup; raw `.har` artifacts subsequently removed from repo/ZIP). |
 | **B3** | Local Offline Mode | Network (`Network.emulateNetworkConditions`) | `evidence/browser/offline_test.log`<br>`evidence/browser/offline_mode.png` | **PASS** | No outbound network traffic during operation; weights are downloaded once at setup; the optional research mode is the only feature that can call an external API. Complete client-side functionality (vendored Silero VAD, Web Audio, video canvas) operating with zero external network connectivity. |
 | **B4** | WebSocket Protocol Schema | CDP WebSocket frames (`Network.webSocketFrame*`) | `evidence/browser/ws_frames_trace.json` | **PASS** | Verified two-way schema conformance for all client commands (`sensitivity`, `mute`, `snooze`) and server broadcasts (`intervention_triggered`, `telemetry`). |
 | **B5** | Single-Session Concurrency | WebSocket Lifecycle & Close Codes | `evidence/browser/single_session.log`<br>`evidence/browser/single_session_rejected.png` | **PASS** | Tab 1 connects cleanly; Tab 2 rejected with WebSocket Code 4001 and explicit rejection banner. Closing Tab 1 enables immediate reconnection without reconnect loops. |
@@ -23,7 +23,7 @@ Every user interface state, network exchange, performance envelope, and edge con
 | **B8** | Performance, 10-Min Trace & 4x Throttle | Performance Panel & CDP `Tracing` / `Emulation.setCPUThrottlingRate` | `evidence/browser/performance_5turns.json`<br>`evidence/browser/perf_10min_summary.json`<br>`evidence/ui/PERFORMANCE_REPORT.md` | **PASS (SIMULATED: automated turns)** | 5-turn session: 0 long tasks, 60.2 FPS (4x throttle: 60.0 FPS). Live 600 s (10-min) CDP trace (`run_devtools_perf_suite.py`): **16.42% main-thread busy**, 1 steady long task (`56.0ms`), **+0.00 MB JS heap delta** (`9.54MB->9.54MB`), **30.0 FPS**, 0 console errors, 0 external HAR requests. |
 | **B9** | Client Storage & Zero-Leak Audit | Application Panel (`Storage`, `IndexedDB`) | `evidence/browser/application_storage_audit.json` | **PASS** | Zero bytes (0.00 KB) of biometric markers, raw audio, or video buffers retained in `localStorage`, `sessionStorage`, `IndexedDB`, or `CacheStorage`. |
 | **B10** | Permissions & Edge Cases | CDP Browser Permissions & WebRTC | `evidence/browser/permissions_audit.log`<br>`evidence/browser/permission_camera_denied.png`<br>`evidence/browser/permission_mic_denied.png`<br>`evidence/browser/permission_camera_busy.png` | **PASS (SIMULATED: automated CDP permissions)** | Camera denied, mic denied, and camera busy (`NotReadableError`) handled with explicit, actionable UI feedback without hanging via automated CDP permission manipulation. Physical camera unplug mid-session marked **REQUIRES HUMAN** with viva verification protocol. |
-| **B11** | Responsive, Accessibility & Lighthouse | Viewport Emulation, Contrast (`>= 4.5:1`), `>= 12px` Font & Lighthouse CLI | `evidence/ui/state_matrix/` (27 PNGs)<br>`docs/FRONTEND_BINDING_AUDIT.md`<br>`evidence/browser/lighthouse_desktop.json`<br>`evidence/browser/lighthouse_mobile.json` | **PASS (FIXED)** | Verified desktop (`1920x1080`, `1440x900`, `1280x720` zero-clipping, `1024x768`) and mobile (`390x844`) with 0 overflow, 0 text `< 12px`, 0 contrast `< 4.5:1`, `:focus-visible`, and `Escape` dismissal. Lighthouse CLI (`12.8.2`): **100.0/100 Accessibility** (desktop & mobile), **81.0/100** desktop & **82.0/100** mobile Best Practices (2 vendor ONNX Runtime WASM warnings). |
+| **B11** | Responsive, Accessibility & Lighthouse | Viewport Emulation, Contrast (`>= 4.5:1`), `>= 12px` Font & Lighthouse CLI | `evidence/ui/state_matrix/` (`11` non-face PNGs)<br>`docs/FRONTEND_BINDING_AUDIT.md`<br>`evidence/browser/lighthouse_desktop.json`<br>`evidence/browser/lighthouse_mobile.json` | **PASS (FIXED)** | Verified desktop (`1920x1080`, `1440x900`, `1280x720` zero-clipping, `1024x768`) and mobile (`390x844`) with 0 overflow, 0 text `< 12px`, 0 contrast `< 4.5:1`, `:focus-visible`, and `Escape` dismissal. Lighthouse CLI (`12.8.2`): **100.0/100 Accessibility** (desktop & mobile), **81.0/100** desktop & **82.0/100** mobile Best Practices (2 vendor ONNX Runtime WASM warnings). |
 | **B12** | Repeatable Media Fixtures | Chrome Fake Device Streams | `evidence/media/synthetic_face_test.y4m`<br>`evidence/media/synthetic_speech_test.wav` | **PASS (SIMULATED: fake media fixtures)** | Repeatable synthetic Y4M (320x240 YUV4MPEG2 30 FPS) video and 16kHz WAV speech fixtures generated for automated headless testing (`--use-file-for-fake-video-capture`). Real webcam/mic interactions marked **REQUIRES HUMAN**. |
 
 ---
@@ -48,8 +48,8 @@ Every user interface state, network exchange, performance envelope, and edge con
      ```css
      --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, system-ui, sans-serif;
      ```
-- **Post-Fix Verification:** Re-audited full session HAR. Total external hosts contacted: **0**. All 9 requests served exclusively by `127.0.0.1:8000`. Additionally, default `PARLOR_STRICT_LOCAL=1` enforces a server-side lock blocking outbound research delegation and locking the UI toggle (`evidence/strict_local_privacy_audit.json`: `0` trap HTTP calls, `0` non-local browser requests).
-- **Evidence Artifacts:** `evidence/browser/session_privacy.har`, `evidence/browser/network_privacy_audit.json`.
+- **Post-Fix Verification:** Re-audited network requests: total external hosts contacted = **0**, all 9 requests served exclusively by `127.0.0.1:8000`, and default `PARLOR_STRICT_LOCAL=1` enforces a server-side lock blocking outbound research delegation and locking the UI toggle (`evidence/strict_local_privacy_audit.json`: `0` trap HTTP calls, `0` non-local browser requests). Raw `.har` capture files were subsequently scrubbed from the repository and ZIP archive for release hygiene.
+- **Evidence Artifacts:** `evidence/strict_local_privacy_audit.json`, `evidence/browser/network_privacy_audit.json`.
 
 ---
 
@@ -108,17 +108,17 @@ Every user interface state, network exchange, performance envelope, and edge con
   - **Cycle 1:** Live SLM inference returned *High (Tier 2)* in **2.74 s** (Confidence: 0.98). Consecutive count = 1. `should_fire = False`.
   - **Cycle 2:** Live SLM inference returned *High (Tier 2)* in **2.13 s** (Confidence: 0.98). Consecutive count = 2. `should_fire = False`.
   - **Cycle 3:** Live SLM inference evaluated in **2.74 s**. Consecutive count = 3 $\ge$ threshold. `should_fire = True`. Intervention generated and pushed via WebSocket.
-- **Card UI Verification:**
-  - Verified card appeared: Title *"Guided 4-7-8 Breathing Exercise"*, category *"GUIDED BREATHING"*, triggers note, and 3 driver chips:
+- **Card UI Verification & Subsequent Box Breathing Alignment:**
+  - In historical B7 capture (`evidence/browser/card_rendered.png`), the prototype card was titled *"Guided 4-7-8 Breathing Exercise"* (category *"GUIDED BREATHING"*) with `"Start Exercise"`; subsequently both backend `interventions.py` and UI (`index.html`/`app.js`) were unified onto **`2-Minute Box Breathing`** with **`Start 2-Min Box Breathing`** (`4s inhale • 4s hold • 4s exhale • 4s hold`, 7 cycles / 120s), verified via `evidence/controlled_vector_trace.json`, `tests/test_prepilot_contracts.py::test_breathing_card_and_ui_consistency`, and `evidence/ui/parlor_intervention_card.png`. Driver chips shown:
     - `AU04 Brow Furrow=0.98`
     - `Pitch Mean (F0) Delta=+92 Hz`
     - `Vocal Tension Index (HF Energy >1kHz Ratio)=0.95`
-  - Screenshot: `evidence/browser/card_rendered.png`.
+  - Screenshot: `evidence/ui/parlor_intervention_card.png` (current aligned card) and historical B7 `evidence/browser/card_rendered.png`.
 - **Accordion Expansion:**
-  - Clicked *"Why did this fire?"*. Verified detailed model reasoning, assessment tier, and detected biomarkers expanded.
+  - Clicked *"Why did this fire?"*. Verified detailed model reasoning, assessment tier, and detected biomarkers expanded (`validate_explanation_grounding` now also displays a grounding note when unmeasured claims are stripped).
   - Screenshot: `evidence/browser/card_why_expanded.png`.
 - **Interactive Exercise Replacement:**
-  - Clicked *"Start Exercise"*. Card was replaced by the interactive **2-Minute Box Breathing UI** with real-time countdown timer (`02:00` $\rightarrow$ `01:59`), phase pacer circle animation (*Inhale 4s $\rightarrow$ Hold 4s $\rightarrow$ Exhale 4s $\rightarrow$ Hold 4s*), and cycle counter.
+  - Clicked the action button (`"Start 2-Min Box Breathing"` in aligned UI). Card was replaced by the interactive **2-Minute Box Breathing UI** with real-time countdown timer (`02:00` $\rightarrow$ `01:59`), phase pacer circle animation (*Inhale 4s $\rightarrow$ Hold 4s $\rightarrow$ Exhale 4s $\rightarrow$ Hold 4s*), and cycle counter.
   - Screenshot: `evidence/browser/card_exercise_started.png`.
 - **Mute Toggle & Snooze 10m:**
   - Opened wellness drawer, toggled Mute alerts. Verified audio chime suppressed and muted badge updated. Screenshot: `evidence/browser/card_muted.png`.
@@ -185,7 +185,7 @@ Every user interface state, network exchange, performance envelope, and edge con
 ---
 
 ### B11: Responsive Viewport, Accessibility & Lighthouse Audits
-- **Responsive Viewports & State Matrix (`B5`):** Verified `1920x1080`, `1440x900`, `1280x720` (explicit zero-clipping & zero horizontal overflow check), `1024x768`, and `390x844` mobile (zero overflow, camera-first stacking) across **27 live and clearly labeled `_simulated` runtime states** (`evidence/ui/state_matrix/`), plus strict element-to-source audit in `docs/FRONTEND_BINDING_AUDIT.md`.
+- **Responsive Viewports & State Matrix (`B5`):** Verified `1920x1080`, `1440x900`, `1280x720` (explicit zero-clipping & zero horizontal overflow check), `1024x768`, and `390x844` mobile (zero overflow, camera-first stacking) across live and `_simulated` runtime states (`evidence/ui/state_matrix/`; `11` non-face state PNGs retained after scrubbing 16 face PNGs from repo/ZIP for privacy), plus strict element-to-source audit in `docs/FRONTEND_BINDING_AUDIT.md`.
 - **Keyboard Navigation & Design System Audit:** Verified **0** visible text elements `< 12px` and **0** WCAG AA contrast violations (`< 4.5:1`) across all views and modals (`scripts/verify_design_system.py`), `:focus-visible` styling, and global `Escape` dismissal.
 - **Official Google Lighthouse Audit (CLI 12.8.2 on Live Server):**
   - **Desktop Audit (`evidence/browser/lighthouse_desktop.json`):**
@@ -194,7 +194,7 @@ Every user interface state, network exchange, performance envelope, and edge con
   - **Mobile Audit (`evidence/browser/lighthouse_mobile.json`):**
     - **Accessibility Score:** **100.0 / 100**
     - **Best Practices Score:** **82.0 / 100** (Same 2 vendor ONNX Runtime WASM audits)
-- **Evidence Artifacts:** `evidence/ui/state_matrix/` (27 PNGs), `docs/FRONTEND_BINDING_AUDIT.md`, `evidence/browser/accessibility_audit.json`, `evidence/browser/lighthouse_desktop.json`, `evidence/browser/lighthouse_mobile.json`.
+- **Evidence Artifacts:** `evidence/ui/state_matrix/` (`11` non-face PNGs retained), `docs/FRONTEND_BINDING_AUDIT.md`, `evidence/browser/accessibility_audit.json`, `evidence/browser/lighthouse_desktop.json`, `evidence/browser/lighthouse_mobile.json`.
 
 ---
 

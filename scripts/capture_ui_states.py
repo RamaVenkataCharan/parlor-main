@@ -48,13 +48,14 @@ def capture_all():
             if (typeof showInterventionCard === 'function') {
                 showInterventionCard({
                     category: 'Guided Breathing',
-                    title: 'Guided 4-7-8 Breathing Reset',
-                    guidance: 'Observed elevated physiological tension across consecutive cycles.',
+                    title: '2-Minute Box Breathing',
+                    action_label: 'Start 2-Min Box Breathing',
+                    guidance: 'Observed elevated facial brow/eyelid tension across consecutive cycles.',
                     steps: [
-                        'Exhale completely through your mouth.',
-                        'Close your mouth and inhale quietly through your nose to a mental count of 4.',
-                        'Hold your breath for a count of 7.',
-                        'Exhale completely through your mouth to a count of 8.'
+                        'Inhale steadily through your nose for 4 seconds.',
+                        'Hold your breath gently for 4 seconds.',
+                        'Exhale smoothly and steadily for 4 seconds.',
+                        'Hold for 4 seconds and repeat this 4-4-4-4 cycle for 2 minutes (7 cycles).'
                     ],
                     reasoning: 'AU04 brow furrow exceeded baseline (+0.54) with elevated pitch variability for 3 consecutive observation windows.'
                 });

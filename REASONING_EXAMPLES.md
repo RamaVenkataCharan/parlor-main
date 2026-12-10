@@ -105,7 +105,8 @@ TASK: Evaluate the physiological and behavioral stress state based strictly on t
 ### Context & Implementation
 When the user covers the webcam or steps away, naive systems frequently hallucinate stress or crash. In Parlor, when both `face_detected: False` and `speech_detected: False` occur, the system evaluates the state honestly with zero compute wasted.
 
-### Verbatim System Output (Source: `evidence/live_zero_signal.json`)
+### Verbatim Historical Capture (`evidence/live_zero_signal.json`)
+> **Historical Pre-Fix Note:** The archived artifact below predates Phase-6 zero-signal hardening; current `src/parlor/wellness.py` (`step_cycle`) and `triggers.py` classify both sensors absent as **`"insufficient signal"`** (`tier=-1`, `confidence_score=0.0`) rather than `Low (Tier 0)`, while malformed/offline SLM outputs classify as **`"assessment unavailable"`** (`tier=-2`, `confidence_score=None`).
 ```json
 {
   "stress_level": "Low (Tier 0)",

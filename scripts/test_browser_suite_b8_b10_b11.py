@@ -403,9 +403,9 @@ def run_b11_responsive_accessibility():
         # Trigger intervention card, then press Escape to close
         p_key.evaluate("""() => {
             showInterventionCard({
-                title: 'Guided 4-7-8 Breathing',
+                title: '2-Minute Box Breathing',
                 category: 'Guided Breathing',
-                steps: ['Inhale', 'Hold', 'Exhale']
+                steps: ['Inhale 4s', 'Hold 4s', 'Exhale 4s', 'Hold 4s']
             });
         }""")
         time.sleep(0.3)

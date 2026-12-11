@@ -115,15 +115,26 @@ def _has_nonzero_vocal(w: Dict[str, Any]) -> bool:
     return pitch > 0.0 and nonzero_count >= 2
 
 
+def _clean_sid(rec: Dict[str, Any]) -> str:
+    """Return stripped non-boolean session_id string, or empty string if missing."""
+    raw = rec.get("session_id")
+    if raw is None or isinstance(raw, bool):
+        return ""
+    return str(raw).strip()
+
+
 def evaluate_pilot_gate(
     study_dir: Path = DEFAULT_STUDY_DIR,
     participant_code: Optional[str] = None,
+    session_id: Optional[str] = None,
+    allow_legacy_missing_session: bool = False,
     min_windows: int = THRESHOLDS["min_windows"],
     min_distinct_tiers: int = THRESHOLDS["min_distinct_tiers"],
 ) -> Tuple[bool, Dict[str, Any], List[str]]:
-    """Evaluates JSONL logs in study_dir against strict pilot gate thresholds."""
+    """Evaluates one (participant_code, session_id) pair in study_dir against strict pilot gate thresholds."""
     win_file = study_dir / "observation_windows.jsonl"
     ema_file = study_dir / "ema_responses.jsonl"
+    sess_file = study_dir / "study_sessions.jsonl"
 
     if not win_file.exists():
         return False, {}, [f"REQUIRES HUMAN: Missing {win_file} (no pilot session recorded yet)."]
@@ -140,26 +151,166 @@ def evaluate_pilot_gate(
     if not all_windows:
         return False, {}, [f"REQUIRES HUMAN: {win_file} contains 0 valid records."]
 
-    target_code = (
-        participant_code.strip().upper()
-        if participant_code
-        else str(all_windows[-1].get("participant_code", "")).upper()
-    )
-    windows = [w for w in all_windows if str(w.get("participant_code", "")).upper() == target_code]
-    if not windows:
-        return False, {}, [f"No observation windows found for participant '{target_code}'."]
+    if participant_code is not None:
+        target_code = str(participant_code).strip().upper()
+        if not target_code:
+            return False, {"participant_code": None, "session_id": None}, ["Participant code cannot be empty."]
+    else:
+        win_codes = sorted({
+            str(w.get("participant_code", "")).strip().upper()
+            for w in all_windows
+            if str(w.get("participant_code", "")).strip()
+        })
+        if not win_codes:
+            return False, {"participant_code": None, "session_id": None}, ["No valid participant_code found in observation windows."]
+        if len(win_codes) > 1:
+            return (
+                False,
+                {"participant_code": None, "session_id": None, "available_participants": win_codes},
+                [
+                    f"Multiple participants found in observation windows: {', '.join(win_codes)}. "
+                    "Re-run with --participant <CODE> to isolate one participant."
+                ],
+            )
+        target_code = win_codes[0]
 
-    emas: List[Dict[str, Any]] = []
+    participant_windows = [w for w in all_windows if str(w.get("participant_code", "")).strip().upper() == target_code]
+    if not participant_windows:
+        return False, {"participant_code": target_code, "session_id": None}, [
+            f"No observation windows found for participant '{target_code}'."
+        ]
+
+    participant_emas: List[Dict[str, Any]] = []
     if ema_file.exists():
         with open(ema_file, "r", encoding="utf-8") as f:
             for line in f:
                 if line.strip():
                     try:
                         rec = json.loads(line)
-                        if str(rec.get("participant_code", "")).upper() == target_code:
-                            emas.append(rec)
+                        if str(rec.get("participant_code", "")).strip().upper() == target_code:
+                            participant_emas.append(rec)
                     except Exception:
                         pass
+
+    win_named_sids = sorted({s for s in (_clean_sid(w) for w in participant_windows) if s})
+    ema_named_sids = sorted({s for s in (_clean_sid(e) for e in participant_emas) if s})
+    all_named_sids = sorted(set(win_named_sids) | set(ema_named_sids))
+    missing_win_sid_count = sum(1 for w in participant_windows if not _clean_sid(w))
+    missing_ema_sid_count = sum(1 for e in participant_emas if not _clean_sid(e))
+    has_missing_ids = (missing_win_sid_count > 0) or (missing_ema_sid_count > 0)
+
+    if session_id is not None:
+        req_sid = str(session_id).strip()
+        if not req_sid:
+            return (
+                False,
+                {"participant_code": target_code, "session_id": None, "available_session_ids": all_named_sids},
+                ["Requested --session-id cannot be empty."],
+            )
+        windows = [w for w in participant_windows if _clean_sid(w) == req_sid]
+        emas = [e for e in participant_emas if _clean_sid(e) == req_sid]
+        if not windows:
+            avail_desc = ", ".join(all_named_sids) if all_named_sids else "none (records are missing session_id)"
+            extra = " Matching surveys exist without observation windows." if req_sid in ema_named_sids else ""
+            return (
+                False,
+                {
+                    "participant_code": target_code,
+                    "session_id": None,
+                    "requested_session_id": req_sid,
+                    "available_session_ids": all_named_sids,
+                },
+                [
+                    f"Unknown or empty session_id '{req_sid}' for participant '{target_code}' "
+                    f"(0 matching observation windows). Available session IDs: {avail_desc}.{extra}"
+                ],
+            )
+        selected_sid = req_sid
+        selection_mode = "explicit_session_id"
+    else:
+        if len(all_named_sids) > 1:
+            win_counts = {sid: sum(1 for w in participant_windows if _clean_sid(w) == sid) for sid in all_named_sids}
+            ema_counts = {sid: sum(1 for e in participant_emas if _clean_sid(e) == sid) for sid in all_named_sids}
+            sid_details = "; ".join(
+                f"{sid} (windows={win_counts[sid]}, surveys={ema_counts[sid]})" for sid in all_named_sids
+            )
+            return (
+                False,
+                {
+                    "participant_code": target_code,
+                    "session_id": None,
+                    "available_session_ids": all_named_sids,
+                    "missing_session_id_windows": missing_win_sid_count,
+                    "missing_session_id_surveys": missing_ema_sid_count,
+                },
+                [
+                    f"Multiple sessions exist for participant '{target_code}': [{sid_details}]. "
+                    "Re-run with --session-id <SESSION_ID> to evaluate one session."
+                ],
+            )
+        if len(all_named_sids) == 1 and has_missing_ids:
+            only_sid = all_named_sids[0]
+            return (
+                False,
+                {
+                    "participant_code": target_code,
+                    "session_id": None,
+                    "available_session_ids": all_named_sids,
+                    "missing_session_id_windows": missing_win_sid_count,
+                    "missing_session_id_surveys": missing_ema_sid_count,
+                },
+                [
+                    f"Ambiguous session records for participant '{target_code}': named session '{only_sid}' "
+                    f"coexists with legacy records missing session_id "
+                    f"(windows={missing_win_sid_count}, surveys={missing_ema_sid_count}). "
+                    f"Re-run with --session-id {only_sid} to isolate '{only_sid}'."
+                ],
+            )
+        if len(all_named_sids) == 0:
+            summary_sids: List[str] = []
+            if sess_file.exists():
+                seen_s: set = set()
+                with open(sess_file, "r", encoding="utf-8") as sf:
+                    for line in sf:
+                        if line.strip():
+                            try:
+                                srec = json.loads(line)
+                                if str(srec.get("participant_code", "")).strip().upper() == target_code:
+                                    s_val = _clean_sid(srec)
+                                    if s_val:
+                                        seen_s.add(s_val)
+                            except Exception:
+                                pass
+                summary_sids = sorted(seen_s)
+            if not allow_legacy_missing_session:
+                return (
+                    False,
+                    {
+                        "participant_code": target_code,
+                        "session_id": None,
+                        "session_selection_mode": "legacy_missing_session_id_rejected",
+                        "available_session_ids": summary_sids,
+                        "missing_session_id_windows": missing_win_sid_count,
+                        "missing_session_id_surveys": missing_ema_sid_count,
+                    },
+                    [
+                        f"Missing verifiable session linkage: participant '{target_code}' has legacy records "
+                        f"missing session_id (windows={missing_win_sid_count}, surveys={missing_ema_sid_count}) "
+                        "that cannot be tied to one session (a single registry or summary entry cannot verify "
+                        "which run produced untagged observations). Re-run with --allow-legacy-missing-session "
+                        "for diagnostic counts only (still exits nonzero)."
+                    ],
+                )
+            # Diagnostic-only mode: compute full telemetry summary across untagged rows, NEVER grant PASS/exit 0.
+            selected_sid = None
+            windows = participant_windows
+            emas = participant_emas
+            selection_mode = "legacy_missing_session_id_diagnostic"
+        else:
+            selected_sid = all_named_sids[0]
+            windows = [w for w in participant_windows if _clean_sid(w) == selected_sid]
+            emas = [e for e in participant_emas if _clean_sid(e) == selected_sid]
+            selection_mode = "single_identifiable_session"
 
     n = len(windows)
     windows_per_step = dict(Counter(str(w.get("step", "")).lower() for w in windows))
@@ -236,6 +387,11 @@ def evaluate_pilot_gate(
 
     summary = {
         "participant_code": target_code,
+        "session_id": selected_sid,
+        "session_selection_mode": selection_mode,
+        "available_session_ids": all_named_sids,
+        "excluded_other_session_windows": len(participant_windows) - len(windows),
+        "excluded_other_session_surveys": len(participant_emas) - len(emas),
         "total_windows": n,
         "windows_per_step": windows_per_step,
         "ema_count": len(emas),
@@ -266,6 +422,20 @@ def evaluate_pilot_gate(
     }
 
     failures: List[str] = []
+    has_verifiable_session = (
+        bool(selected_sid)
+        and selection_mode in ("single_identifiable_session", "explicit_session_id")
+        and len(windows) > 0
+        and all(_clean_sid(w) == selected_sid for w in windows)
+        and all(_clean_sid(e) == selected_sid for e in emas)
+    )
+    if not has_verifiable_session:
+        failures.append(
+            f"unverifiable session linkage for participant '{target_code}' "
+            f"(windows={len(windows)}, surveys={len(emas)}, mode={selection_mode}): "
+            "untagged records lack non-empty session_id linkage across all counted windows and surveys, "
+            "so exit 0 and passing gate status are withheld (diagnostic inspection only)"
+        )
     if n < min_windows:
         failures.append(f"total_windows={n} < {min_windows}")
     missing_steps = [s for s in REQUIRED_STEPS if s not in steps_seen]
@@ -305,7 +475,13 @@ def evaluate_pilot_gate(
 def main() -> int:
     parser = argparse.ArgumentParser(description="Parlor Pilot Session JSONL Quality Gate")
     parser.add_argument("--study-dir", default=str(DEFAULT_STUDY_DIR), help="Directory containing JSONL study logs")
-    parser.add_argument("--participant", default=None, help="Participant code to check (defaults to most recent)")
+    parser.add_argument("--participant", default=None, help="Participant code to check (auto-selected only when 1 exists)")
+    parser.add_argument("--session-id", default=None, help="Explicit session_id to evaluate (required if >1 session exists)")
+    parser.add_argument(
+        "--allow-legacy-missing-session",
+        action="store_true",
+        help="Print diagnostic telemetry counts for untagged pre-session_id logs (always exits nonzero; does not grant a gate pass).",
+    )
     parser.add_argument("--min-windows", type=int, default=THRESHOLDS["min_windows"], help="Minimum required windows")
     parser.add_argument("--min-distinct-tiers", type=int, default=THRESHOLDS["min_distinct_tiers"], help="Minimum distinct valid tiers")
     args = parser.parse_args()
@@ -313,6 +489,8 @@ def main() -> int:
     passed, summary, failures = evaluate_pilot_gate(
         study_dir=Path(args.study_dir),
         participant_code=args.participant,
+        session_id=args.session_id,
+        allow_legacy_missing_session=args.allow_legacy_missing_session,
         min_windows=args.min_windows,
         min_distinct_tiers=args.min_distinct_tiers,
     )
@@ -321,6 +499,9 @@ def main() -> int:
     print(" PARLOR STUDY MODE PILOT GATE SUMMARY")
     print("=" * 75)
     if summary:
+        p_disp = summary.get("participant_code") or "UNKNOWN"
+        s_disp = summary.get("session_id") or "UNRESOLVED"
+        print(f"  target_selection                : participant={p_disp}, session_id={s_disp}")
         for k, v in summary.items():
             print(f"  {k:<32}: {v}")
     print("-" * 75)

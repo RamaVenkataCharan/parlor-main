@@ -142,18 +142,23 @@ During the entire protocol, **blinding is automatically active**: affective stat
 ### 7.5 Mandatory Pilot Gate (Before Recruiting External Participants)
 **`REQUIRES HUMAN`:** Sit **1 full 12-minute pilot session** on a team member in front of the real webcam and microphone, then execute the automated pilot quality gate:
 ```powershell
-python scripts/pilot_check.py
-# (alias: python scripts/check_pilot_gate.py)
+.\.venv\Scripts\python.exe scripts\pilot_check.py --participant PILOT01
+# (alias: .\.venv\Scripts\python.exe scripts\check_pilot_gate.py --participant PILOT01)
 ```
-The gate inspects `study_data/observation_windows.jsonl` and `ema_responses.jsonl` (printing `windows_per_step` and signal fractions) and **fails loudly (exit code 1)** unless ALL thresholds pass:
-- **Completeness:** $\ge 100$ windows logged, all 4 steps (`rest`, `speech`, `stressor`, `recovery`) covered, and 4 EMA surveys logged.
+The gate inspects `study_data/observation_windows.jsonl` and `ema_responses.jsonl` for a single `(participant_code, session_id)` pair (never pooling across separate sessions or restarts), prints the selected `participant_code`, `session_id`, `windows_per_step`, and signal fractions, and **fails loudly (exit code 1)** unless ALL thresholds pass:
+- **Single-Session Traceability (After Restarts):** If a participant code has multiple `session_id` values (for example after stopping and restarting Study Mode under `PILOT01`), running without `--session-id` lists all discovered session IDs and fails. Select one completed attempt explicitly:
+  ```powershell
+  .\.venv\Scripts\python.exe scripts\pilot_check.py --participant PILOT01 --session-id <SESSION_ID>
+  ```
+- **Legacy / Untagged Logs:** Passing `--allow-legacy-missing-session` prints diagnostic telemetry counts for pre-`session_id` logs and explains missing session linkage, but **always exits nonzero** (`[PILOT GATE FAILED]`) because untagged observations cannot be verified to come from a single run.
+- **Completeness:** $\ge 100$ windows logged, all 4 steps (`rest`, `speech`, `stressor`, `recovery`) covered, and $\ge 4$ matching EMA surveys logged for that same `session_id`.
 - **Face Detection:** $\ge 95\%$ of observation windows have `face_detected == True`.
 - **Speech Detection:** $\ge 12\%$ overall AND $\ge 45\%$ during Step 2 (`speech`).
 - **Usable Vocal Biomarkers:** $\ge 90\%$ of `speech_detected` windows contain `pitch_hz > 0` plus at least 2 non-zero stability/pace metrics (`jitter_pct`, `shimmer_pct`, `steadiness`, `speech_pace`), and $\ge 12\%$ overall.
 - **Eligible Assessed Signal Fields:** Every eligible assessed signal row (active signal, neither `insufficient_signal` nor `assessment_unavailable`) carries valid `model_tier` ($\in \{0, 1, 2\}$), finite `confidence` ($\in [0, 1]$), and boolean `trigger_decision`; abstentions (`assessment_unavailable`), missing assessments, and stale duplicate samples are reported separately, and observed `distinct_tiers` is reported without forcing a high stress tier to pass.
 - **Uniqueness:** Consecutive duplicate rate **strictly $< 5\%$** (`>= 5.0%` fails).
 
-Do **NOT** recruit external participants until `python scripts/pilot_check.py` exits `0` (`[PILOT GATE PASSED]`).
+Do **NOT** recruit external participants until `.\.venv\Scripts\python.exe scripts\pilot_check.py --participant PILOT01` exits `0` (`[PILOT GATE PASSED]`) on one complete session.
 
 ---
 

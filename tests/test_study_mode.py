@@ -437,6 +437,7 @@ def test_pilot_gate_pass_and_fail_modes_simulated(tmp_path: Path):
         st = steps[i // 30]
         speaking = (st == "speech") or (st == "stressor" and i % 3 == 0)
         storage.log_observation_window({
+            "session_id": "sess_p01",
             "participant_code": "P01",
             "group": "calibration",
             "role": "team",
@@ -458,6 +459,7 @@ def test_pilot_gate_pass_and_fail_modes_simulated(tmp_path: Path):
         })
     for st in steps:
         storage.log_ema_response({
+            "session_id": "sess_p01",
             "participant_code": "P01",
             "step": st,
             "q1_emotional_tension": 4 if st == "stressor" else 1,
@@ -475,6 +477,7 @@ def test_pilot_gate_pass_and_fail_modes_simulated(tmp_path: Path):
     for i in range(40):
         st = steps[i // 10]
         bad_storage.log_observation_window({
+            "session_id": "sess_p02",
             "participant_code": "P02",
             "step": st,
             "face_detected": True,

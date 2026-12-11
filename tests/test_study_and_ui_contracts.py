@@ -128,6 +128,7 @@ def test_pilot_check_cli_and_windows_per_step_simulated(tmp_path: Path):
             speaking = st == "speech" or (st == "stressor" and j % 3 == 0)
             storage.log_observation_window({
                 "window_id": f"win_{idx}",
+                "session_id": "sess_p01",
                 "timestamp": 2000.0 + idx * 2.5,
                 "participant_code": "P01",
                 "group": "calibration",
@@ -156,6 +157,7 @@ def test_pilot_check_cli_and_windows_per_step_simulated(tmp_path: Path):
             idx += 1
         storage.log_ema_response({
             "response_id": f"ema_{st}",
+            "session_id": "sess_p01",
             "timestamp": 2000.0 + idx * 2.5,
             "participant_code": "P01",
             "group": "calibration",
@@ -178,6 +180,7 @@ def test_pilot_check_cli_and_windows_per_step_simulated(tmp_path: Path):
     assert cli_ok.returncode == 0, cli_ok.stdout + cli_ok.stderr
     assert "PASS" in cli_ok.stdout
     assert "windows_per_step" in cli_ok.stdout
+    assert "sess_p01" in cli_ok.stdout
 
     # Failing case: missing steps + zero vocal metrics + single tier
     bad_dir = tmp_path / "bad_study"
@@ -186,6 +189,7 @@ def test_pilot_check_cli_and_windows_per_step_simulated(tmp_path: Path):
     for k in range(20):
         bad_storage.log_observation_window({
             "window_id": f"bad_{k}",
+            "session_id": "sess_p02",
             "timestamp": 3000.0 + k,
             "participant_code": "P02",
             "group": "calibration",

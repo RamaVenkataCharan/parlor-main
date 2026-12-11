@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import http.server
 import json
+import subprocess
 import sys
 import threading
 from pathlib import Path
@@ -375,24 +376,30 @@ def test_evaluate_ema_legacy_json_rejects_permissive_defaults(tmp_path: Path):
 # ── 5. Tightened Pilot Gate (Tier 0 trigger=false PASS & Exact 5% Dup FAIL) ──
 
 
-def _write_pilot_windows(study_dir: Path, participant: str, windows: list[dict]):
+def _write_pilot_windows(study_dir: Path, participant: str, windows: list[dict], session_id: str = "sess_pilot_01"):
     storage = StudyStorage(data_dir=study_dir)
     storage.register_participant(participant, "pilot", role="team", is_adult=True, consent_given=True)
     for w in windows:
-        storage.log_observation_window(w)
+        row = dict(w)
+        if session_id and "session_id" not in row:
+            row["session_id"] = session_id
+        storage.log_observation_window(row)
     for st in ("rest", "speech", "stressor", "recovery"):
-        storage.log_ema_response({
+        ema = {
             "participant_code": participant, "group": "pilot", "step": st,
             "q1_emotional_tension": 1, "q2_perceived_demand": 1, "q3_somatic_symptoms": 1,
-        })
+        }
+        if session_id:
+            ema["session_id"] = session_id
+        storage.log_ema_response(ema)
 
 
-def _make_unique_window(i: int, dup_mode: bool = False) -> dict:
+def _make_unique_window(i: int, dup_mode: bool = False, session_id: str = "sess_pilot_01") -> dict:
     steps = ("rest", "speech", "stressor", "recovery")
     st = steps[i // 26] if i < 104 else "recovery"
     speaking = (st == "speech") or (st == "stressor" and i % 3 == 0)
     seed = 0 if dup_mode else i
-    return {
+    row = {
         "participant_code": "PILOT01",
         "group": "pilot",
         "step": st,
@@ -411,6 +418,9 @@ def _make_unique_window(i: int, dup_mode: bool = False) -> dict:
         "assessment_unavailable": False,
         "trigger_decision": False,
     }
+    if session_id:
+        row["session_id"] = session_id
+    return row
 
 
 def test_pilot_gate_allows_tier0_false_trigger_and_fails_exact_5pct_dups(tmp_path: Path):
@@ -876,4 +886,176 @@ def test_breathing_card_and_ui_consistency():
     assert "data.action_label" in js_text
     assert "startBreathingExercise(120)" in js_text
     assert "4-7-8" not in js_text
+
+
+def test_pilot_gate_single_session_isolation_and_ambiguity(tmp_path: Path):
+    """SIMULATED: Pilot gate requires one traceable (participant_code, session_id) pair and rejects pooled sessions."""
+    pilot_cli = str(ROOT / "scripts" / "pilot_check.py")
+
+    def _run_cli(study_dir: Path, *extra_args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [sys.executable, pilot_cli, "--study-dir", str(study_dir), *extra_args],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    # 1. One complete session passes through the existing command (without --session-id)
+    one_dir = tmp_path / "one_complete"
+    _write_pilot_windows(one_dir, "PILOT01", [_make_unique_window(i, session_id="sess_complete") for i in range(104)], session_id="sess_complete")
+    res_one = _run_cli(one_dir, "--participant", "PILOT01")
+    assert res_one.returncode == 0, res_one.stdout + res_one.stderr
+    assert "participant=PILOT01, session_id=sess_complete" in res_one.stdout
+    assert "[PILOT GATE PASSED]" in res_one.stdout
+
+    # 2. Two incomplete sessions under PILOT01 (sess_A: rest+speech, sess_B: stressor+recovery)
+    #    Combined totals meet thresholds (>=100 windows, 4 steps, 4 surveys), yet BOTH pooled and individual runs must FAIL.
+    two_dir = tmp_path / "two_incomplete"
+    st2 = StudyStorage(data_dir=two_dir)
+    st2.register_participant("PILOT01", "pilot", role="team", is_adult=True, consent_given=True)
+    wins_all = [_make_unique_window(i) for i in range(104)]
+    for i, w in enumerate(wins_all):
+        sid = "sess_A" if w["step"] in ("rest", "speech") else "sess_B"
+        w_copy = dict(w)
+        w_copy["session_id"] = sid
+        w_copy["timestamp"] = (1000.0 if sid == "sess_A" else 5000.0) + i * 2.5
+        st2.log_observation_window(w_copy)
+    for step_name, sid in (("rest", "sess_A"), ("speech", "sess_A"), ("stressor", "sess_B"), ("recovery", "sess_B")):
+        st2.log_ema_response({
+            "response_id": f"ema_{sid}_{step_name}",
+            "session_id": sid,
+            "participant_code": "PILOT01",
+            "group": "pilot",
+            "step": step_name,
+            "q1_emotional_tension": 1,
+            "q2_perceived_demand": 1,
+            "q3_somatic_symptoms": 1,
+        })
+
+    # 2a. Combined pass blocked; lists both IDs and requires --session-id
+    res_pool = _run_cli(two_dir, "--participant", "PILOT01")
+    assert res_pool.returncode != 0
+    assert "[PILOT GATE FAILED]" in res_pool.stdout
+    assert "sess_A" in res_pool.stdout and "sess_B" in res_pool.stdout
+    assert "--session-id" in res_pool.stdout
+
+    # 2b. Selecting sess_A or sess_B individually fails completeness
+    res_a = _run_cli(two_dir, "--participant", "PILOT01", "--session-id", "sess_A")
+    assert res_a.returncode != 0
+    assert "session_id=sess_A" in res_a.stdout
+    assert "total_windows=52 < 100" in res_a.stdout
+    assert "ema_count=2 < 4" in res_a.stdout
+
+    res_b = _run_cli(two_dir, "--participant", "PILOT01", "--session-id", "sess_B")
+    assert res_b.returncode != 0
+    assert "session_id=sess_B" in res_b.stdout
+    assert "total_windows=52 < 100" in res_b.stdout
+    assert "ema_count=2 < 4" in res_b.stdout
+
+    # 2c. Unknown session ID fails clearly with nonzero exit
+    res_unk = _run_cli(two_dir, "--participant", "PILOT01", "--session-id", "sess_UNKNOWN")
+    assert res_unk.returncode != 0
+    assert "Unknown or empty session_id 'sess_UNKNOWN'" in res_unk.stdout
+    assert "sess_A, sess_B" in res_unk.stdout
+
+    # 3. Survey from a different session (or missing session_id) cannot complete the selected session
+    cross_dir = tmp_path / "cross_survey"
+    st3 = StudyStorage(data_dir=cross_dir)
+    st3.register_participant("PILOT01", "pilot", role="team", is_adult=True, consent_given=True)
+    for i in range(104):
+        w = _make_unique_window(i, session_id="sess_MAIN")
+        st3.log_observation_window(w)
+    for step_name in ("rest", "speech", "stressor"):
+        st3.log_ema_response({
+            "session_id": "sess_MAIN",
+            "participant_code": "PILOT01",
+            "group": "pilot",
+            "step": step_name,
+            "q1_emotional_tension": 1,
+            "q2_perceived_demand": 1,
+            "q3_somatic_symptoms": 1,
+        })
+    st3.log_ema_response({
+        "session_id": "sess_OTHER",
+        "participant_code": "PILOT01",
+        "group": "pilot",
+        "step": "recovery",
+        "q1_emotional_tension": 1,
+        "q2_perceived_demand": 1,
+        "q3_somatic_symptoms": 1,
+    })
+    ok_cross, sum_cross, fail_cross = check_pilot_gate.evaluate_pilot_gate(
+        cross_dir, participant_code="PILOT01", session_id="sess_MAIN"
+    )
+    assert ok_cross is False
+    assert sum_cross["excluded_other_session_surveys"] == 1
+    assert any("ema_count=3 < 4" in f for f in fail_cross)
+    # Without --session-id, cross_dir must also fail listing both sess_MAIN and sess_OTHER
+    ok_cross_auto, _, fail_cross_auto = check_pilot_gate.evaluate_pilot_gate(cross_dir, participant_code="PILOT01")
+    assert ok_cross_auto is False
+    assert any("sess_MAIN" in f and "sess_OTHER" in f for f in fail_cross_auto)
+
+    # 4. Two incomplete runs stripped of session_id cannot pass even with --allow-legacy-missing-session:
+    #    both A and B fail individually; stripping their session_ids keeps diagnostic counts visible while withholding exit 0.
+    legacy_dir = tmp_path / "legacy_two_untagged"
+    st_leg = StudyStorage(data_dir=legacy_dir)
+    st_leg.register_participant("PILOT01", "pilot", role="team", is_adult=True, consent_given=True)
+    # Even a single study_sessions summary entry or registry entry cannot establish which run produced untagged rows
+    st_leg.log_session_summary({"session_id": "sess_placeholder_only", "participant_code": "PILOT01", "group": "pilot"})
+    for raw_w in two_dir.joinpath("observation_windows.jsonl").read_text(encoding="utf-8").splitlines():
+        w_obj = json.loads(raw_w)
+        w_obj.pop("session_id", None)
+        st_leg.log_observation_window(w_obj)
+    for raw_e in two_dir.joinpath("ema_responses.jsonl").read_text(encoding="utf-8").splitlines():
+        e_obj = json.loads(raw_e)
+        e_obj.pop("session_id", None)
+        st_leg.log_ema_response(e_obj)
+
+    res_leg = _run_cli(legacy_dir, "--participant", "PILOT01")
+    assert res_leg.returncode != 0
+    assert "[PILOT GATE PASSED]" not in res_leg.stdout
+    assert "missing session_id" in res_leg.stdout
+
+    res_leg_diag = _run_cli(legacy_dir, "--participant", "PILOT01", "--allow-legacy-missing-session")
+    assert res_leg_diag.returncode != 0
+    assert "[PILOT GATE PASSED]" not in res_leg_diag.stdout
+    assert "[PILOT GATE FAILED]" in res_leg_diag.stdout
+    assert "total_windows" in res_leg_diag.stdout and "104" in res_leg_diag.stdout
+    assert "ema_count" in res_leg_diag.stdout and "windows_per_step" in res_leg_diag.stdout
+    assert "unverifiable session linkage" in res_leg_diag.stdout
+
+    # Mixed named session + untagged survey is ambiguous by default, and selecting the named session excludes untagged surveys
+    mixed_dir = tmp_path / "mixed_missing"
+    st4 = StudyStorage(data_dir=mixed_dir)
+    st4.register_participant("PILOT01", "pilot", role="team", is_adult=True, consent_given=True)
+    for i in range(104):
+        st4.log_observation_window(_make_unique_window(i, session_id="sess_MAIN"))
+    for step_name in ("rest", "speech", "stressor"):
+        st4.log_ema_response({
+            "session_id": "sess_MAIN", "participant_code": "PILOT01", "group": "pilot",
+            "step": step_name, "q1_emotional_tension": 1, "q2_perceived_demand": 1, "q3_somatic_symptoms": 1,
+        })
+    st4.log_ema_response({
+        "participant_code": "PILOT01", "group": "pilot",
+        "step": "recovery", "q1_emotional_tension": 1, "q2_perceived_demand": 1, "q3_somatic_symptoms": 1,
+    })
+    ok_mix_auto, _, fail_mix_auto = check_pilot_gate.evaluate_pilot_gate(mixed_dir, participant_code="PILOT01")
+    assert ok_mix_auto is False
+    assert any("Ambiguous session records" in f for f in fail_mix_auto)
+    # Isolating sess_MAIN explicitly drops the untagged recovery survey -> ema_count=3 < 4
+    ok_mix_iso, sum_mix_iso, fail_mix_iso = check_pilot_gate.evaluate_pilot_gate(
+        mixed_dir, participant_code="PILOT01", session_id="sess_MAIN"
+    )
+    assert ok_mix_iso is False
+    assert sum_mix_iso["excluded_other_session_surveys"] == 1
+    assert any("ema_count=3 < 4" in f for f in fail_mix_iso)
+    # Adding the genuine sess_MAIN 4th survey makes --session-id sess_MAIN pass while still excluding the untagged row
+    st4.log_ema_response({
+        "session_id": "sess_MAIN", "participant_code": "PILOT01", "group": "pilot",
+        "step": "recovery", "q1_emotional_tension": 1, "q2_perceived_demand": 1, "q3_somatic_symptoms": 1,
+    })
+    res_mix_ok = _run_cli(mixed_dir, "--participant", "PILOT01", "--session-id", "sess_MAIN")
+    assert res_mix_ok.returncode == 0
+    assert "[PILOT GATE PASSED]" in res_mix_ok.stdout
+    assert "excluded_other_session_surveys  : 1" in res_mix_ok.stdout
 

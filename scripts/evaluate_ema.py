@@ -517,30 +517,46 @@ def load_dataset(target_path: Path) -> Tuple[List[Dict[str, Any]], str]:
     return records, msg
 
 
+def assess_kappa_coverage_warning(
+    y_true: List[int], y_pred: List[int], num_classes: int = 3
+) -> Optional[str]:
+    """Return a limited-class-coverage warning separate from the kappa metric when either side lacks tier variation."""
+    if not y_true or not y_pred or len(y_true) != len(y_pred):
+        return None
+    gt_classes = {int(t) for t in y_true if not isinstance(t, bool) and 0 <= int(t) < num_classes}
+    pred_classes = {int(p) for p in y_pred if not isinstance(p, bool) and 0 <= int(p) < num_classes}
+    if not gt_classes or not pred_classes:
+        return None
+    if len(gt_classes) < 2 and len(pred_classes) < 2:
+        gt_only = next(iter(gt_classes))
+        pr_only = next(iter(pred_classes))
+        if gt_only == pr_only:
+            return f"Limited class coverage: only Tier {gt_only} observed in both reference and predictions."
+        return f"Limited class coverage: constant reference Tier {gt_only} and constant prediction Tier {pr_only}."
+    if len(gt_classes) < 2:
+        return f"Limited class coverage: only ground-truth Tier {next(iter(gt_classes))} observed."
+    if len(pred_classes) < 2:
+        return f"Limited class coverage: constant system predictions on Tier {next(iter(pred_classes))} only."
+    return None
+
+
 def assess_quadratic_weighted_kappa(
     y_true: List[int], y_pred: List[int], num_classes: int = 3
 ) -> Tuple[Optional[float], str]:
-    """Compute quadratic-weighted Cohen's kappa, returning (None, reason) when mathematically undefined."""
-    n = len(y_true)
-    if n == 0:
+    """Compute quadratic-weighted Cohen's kappa over fixed tiers [0..num_classes-1]."""
+    if not y_true or not y_pred or len(y_true) != len(y_pred):
         return None, "not estimable (0 paired samples)"
-
-    gt_classes = {int(t) for t in y_true if 0 <= int(t) < num_classes}
-    pred_classes = {int(p) for p in y_pred if 0 <= int(p) < num_classes}
-    if len(gt_classes) < 2 and len(pred_classes) < 2 and gt_classes == pred_classes:
-        only_cls = next(iter(gt_classes)) if gt_classes else "unknown"
-        return None, f"not estimable (only one observed class Tier {only_cls}; cannot test tier discrimination)"
-    if len(gt_classes) < 2:
-        only_cls = next(iter(gt_classes)) if gt_classes else "none"
-        return None, f"not estimable (only one ground-truth class observed: Tier {only_cls})"
-    if len(pred_classes) < 2:
-        only_cls = next(iter(pred_classes)) if pred_classes else "none"
-        return None, f"not estimable (constant system predictions: only Tier {only_cls})"
 
     O = np.zeros((num_classes, num_classes), dtype=float)
     for t, p in zip(y_true, y_pred):
-        if 0 <= t < num_classes and 0 <= p < num_classes:
-            O[t, p] += 1.0
+        if not isinstance(t, bool) and not isinstance(p, bool):
+            ti, pi = int(t), int(p)
+            if 0 <= ti < num_classes and 0 <= pi < num_classes:
+                O[ti, pi] += 1.0
+
+    n = float(O.sum())
+    if n <= 0.0:
+        return None, "not estimable (0 paired samples)"
 
     row_sums = O.sum(axis=1)
     col_sums = O.sum(axis=0)
@@ -555,14 +571,16 @@ def assess_quadratic_weighted_kappa(
     num = float(np.sum(W * O))
     den = float(np.sum(W * E))
     if den <= 1e-12:
-        return None, "not estimable (zero expected disagreement denominator)"
+        return None, "not estimable (zero expected disagreement)"
 
     val = float(1.0 - (num / den))
+    if abs(val) < 1e-12:
+        val = 0.0
     return val, f"{val:.3f}"
 
 
 def compute_quadratic_weighted_kappa(y_true: List[int], y_pred: List[int], num_classes: int = 3) -> Optional[float]:
-    """Computes quadratic-weighted Cohen's kappa, or None if single-class / undefined."""
+    """Computes quadratic-weighted Cohen's kappa, or None if undefined (empty or zero expected disagreement)."""
     val, _ = assess_quadratic_weighted_kappa(y_true, y_pred, num_classes=num_classes)
     return val
 
@@ -775,6 +793,7 @@ def compute_evaluation_metrics(
         ex_boot = bootstrap_participant_stats(s_yt, s_yp, exact_fn, participant_ids=s_pids)
         tol_boot = bootstrap_participant_stats(s_yt, s_yp, tol_fn, participant_ids=s_pids)
         kw_val, kw_status = assess_quadratic_weighted_kappa(s_yt, s_yp, num_classes=3)
+        kw_warning = assess_kappa_coverage_warning(s_yt, s_yp, num_classes=3)
         if kw_val is None:
             kw_boot = {
                 "lower": None,
@@ -806,6 +825,7 @@ def compute_evaluation_metrics(
             "tol_bootstrap": tol_boot,
             "kappa_w": kw_val,
             "kappa_status": kw_status,
+            "kappa_warning": kw_warning,
             "kappa_ci": (kw_boot["lower"], kw_boot["upper"]),
             "kappa_bootstrap": kw_boot,
             "fpr": (fps / negs * 100.0) if negs > 0 else None,
@@ -891,6 +911,7 @@ def compute_evaluation_metrics(
         "tol_bootstrap": overall["tol_bootstrap"],
         "kappa_w": overall["kappa_w"],
         "kappa_status": overall["kappa_status"],
+        "kappa_warning": overall["kappa_warning"],
         "kappa_ci": overall["kappa_ci"],
         "kappa_bootstrap": overall["kappa_bootstrap"],
         "confusion_matrix": matrix,
@@ -989,6 +1010,8 @@ def evaluate(file_path: Path) -> Dict[str, Any]:
         print(f"  Quadratic-Weighted Kappa  : {res['kappa_status']} (CI not estimable; usable={kw_b['usable_resamples']}/{kw_b['total_resamples']}, seed={kw_b['seed']})")
     else:
         print(f"  Quadratic-Weighted Kappa  : {res['kappa_status']} ({_fmt_ci(res['kappa_ci'], kw_b, precision=3, unit='')})")
+    if res.get("kappa_warning"):
+        print(f"  Class Coverage Note       : {res['kappa_warning']}")
 
     ext = res["external_summary"]
     if ext:
@@ -1001,6 +1024,8 @@ def evaluate(file_path: Path) -> Dict[str, Any]:
             print(f"  Quadratic-Weighted Kappa  : {ext['kappa_status']}")
         else:
             print(f"  Quadratic-Weighted Kappa  : {ext['kappa_status']} ({_fmt_ci(ext['kappa_ci'], ext['kappa_bootstrap'], precision=3, unit='')})")
+        if ext.get("kappa_warning"):
+            print(f"  Class Coverage Note       : {ext['kappa_warning']}")
     else:
         print("\n--- 2b. EXTERNAL-ONLY AGREEMENT ---")
         print("  External Cohort: Not estimable (0 eligible external-only records).")

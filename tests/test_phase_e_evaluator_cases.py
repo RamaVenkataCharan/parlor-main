@@ -156,21 +156,68 @@ def test_case_e1_single_class_all_tier0_kappa_and_fnr_not_estimable(capsys):
     assert "False Negative Rate (FNR): not estimable (0/0 Tier 2 reference cases)" in out
 
 
-def test_case_e2_single_gt_class_mixed_predictions_kappa_not_estimable():
+def test_case_e2_single_gt_class_mixed_predictions_zero_kappa_and_bootstrap_retention(capsys):
+    # Pooled GT=[0,0,0,0], Pred=[0,0,1,1] -> O=E -> kappa_w == 0.0 (NOT suppressed!)
+    # V01=[(0,0),(0,0)] draws [V01,V01] are genuinely undefined (den=0 -> excluded),
+    # whereas [V01,V02] & [V02,V02] yield 0.0 (retained!).
     records = [
         _make_record("V01", "r1", 0, 0, ts=100.0),
         _make_record("V01", "r2", 0, 0, ts=110.0),
         _make_record("V02", "r3", 0, 1, ts=100.0),
         _make_record("V02", "r4", 0, 1, ts=110.0),
     ]
-    res = evaluate_ema.compute_evaluation_metrics(records)
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td) / "e2_zero_kappa.json"
+        p.write_text(json.dumps(records), encoding="utf-8")
+        res = evaluate_ema.evaluate(p)
+        out = capsys.readouterr().out
+
     assert res["exact_acc"] == pytest.approx(50.0)
     assert res["tol_acc"] == pytest.approx(100.0)
     assert res["majority_pct"] == pytest.approx(100.0)
-    assert res["kappa_w"] is None
-    assert "only one ground-truth class observed: Tier 0" in res["kappa_status"]
-    assert res["kappa_ci"] == (None, None)
+    assert res["kappa_w"] == pytest.approx(0.0)
+    assert res["kappa_status"] == "0.000"
+    assert res["kappa_warning"] == "Limited class coverage: only ground-truth Tier 0 observed."
+    assert 0 < res["kappa_bootstrap"]["usable_resamples"] < 1000
+    assert res["kappa_ci"] == (pytest.approx(0.0), pytest.approx(0.0))
     assert res["safety_all"]["fnr"] is None
+    assert "Quadratic-Weighted Kappa  : 0.000 (95% participant CI: [0.000, 0.000]" in out
+    assert "Class Coverage Note       : Limited class coverage: only ground-truth Tier 0 observed." in out
+
+
+def test_kappa_acceptance_matrix_constant_predictions_and_cli_zero_formatting(capsys):
+    # Direct assess_quadratic_weighted_kappa acceptance matrix (fixed tiers [0, 1, 2])
+    assert evaluate_ema.assess_quadratic_weighted_kappa([0, 0, 0, 0], [0, 0, 1, 1]) == (0.0, "0.000")
+    assert evaluate_ema.assess_quadratic_weighted_kappa([0, 1, 2], [1, 1, 1]) == (0.0, "0.000")
+    k_deg, s_deg = evaluate_ema.assess_quadratic_weighted_kappa([0, 0], [0, 0])
+    assert k_deg is None and "not estimable" in s_deg
+    k_empty, s_empty = evaluate_ema.assess_quadratic_weighted_kappa([], [])
+    assert k_empty is None and "not estimable" in s_empty
+    k_gold, s_gold = evaluate_ema.assess_quadratic_weighted_kappa([0, 1, 2, 1], [0, 2, 2, 0])
+    assert k_gold == pytest.approx(2.0 / 3.0, abs=1e-6) and s_gold == "0.667"
+
+    # End-to-end constant predictions [0,1,2] vs [1,1,1] with one undefined cluster ([V01,V01]) + defined clusters
+    records = [
+        _make_record("V01", "c1", 1, 1, ts=100.0),
+        _make_record("V01", "c2", 1, 1, ts=110.0),
+        _make_record("V02", "c3", 0, 1, ts=100.0),
+        _make_record("V02", "c4", 1, 1, ts=110.0),
+        _make_record("V02", "c5", 2, 1, ts=120.0),
+    ]
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td) / "const_pred.json"
+        p.write_text(json.dumps(records), encoding="utf-8")
+        res = evaluate_ema.evaluate(p)
+        out = capsys.readouterr().out
+
+    assert res["kappa_w"] == pytest.approx(0.0)
+    assert res["kappa_status"] == "0.000"
+    assert res["kappa_warning"] == "Limited class coverage: constant system predictions on Tier 1 only."
+    assert 0 < res["kappa_bootstrap"]["usable_resamples"] < 1000
+    assert res["kappa_ci"] == (pytest.approx(0.0), pytest.approx(0.0))
+    # Verify both overall (section 2) and External-only (section 2b) print 0.000 cleanly without suppressing it
+    assert out.count("Quadratic-Weighted Kappa  : 0.000 (95% participant CI: [0.000, 0.000]") == 2
+    assert out.count("Class Coverage Note       : Limited class coverage: constant system predictions on Tier 1 only.") == 2
 
 
 def test_case_e3_zero_tier2_gt_with_varied_tiers01_hand_calculated_kappa_and_fnr():

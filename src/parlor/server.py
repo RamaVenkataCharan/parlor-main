@@ -16,7 +16,7 @@ import sys
 import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import asynccontextmanager, closing
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Optional, Dict, List
 
@@ -388,10 +388,7 @@ app = FastAPI(lifespan=lifespan)
 async def _no_stale_frontend_cache(request: Request, call_next):
     response = await call_next(request)
     path = request.url.path
-    if path.startswith("/static/vendor/") or path == "/static/face-reference.json":
-        # Revalidate local model assets using StaticFiles' ETag / Last-Modified.
-        response.headers["Cache-Control"] = "private, no-cache"
-    elif path in {"/", "/studio", "/api/studio/status"} or path.startswith("/static/"):
+    if path == "/" or path.startswith("/static/"):
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
         response.headers["Pragma"] = "no-cache"
     return response
@@ -404,44 +401,6 @@ app.mount("/static", StaticFiles(directory=Path(__file__).parent / "web" / "stat
 async def root():
     html = (Path(__file__).parent / "web" / "index.html").read_text(encoding="utf-8")
     return HTMLResponse(content=html.replace("{{model}}", llama.model_label()))
-
-
-@app.get("/studio", response_class=HTMLResponse)
-def studio():
-    return (Path(__file__).parent / "web" / "studio.html").read_text(encoding="utf-8")
-
-
-@app.get("/api/studio/status")
-def studio_status():
-    """Read component readiness without opening a session or acquiring sensors."""
-    extractor = getattr(wellness_service, "facial_extractor", None)
-    return {
-        "model_label": llama.model_label(),
-        "engine_profile": llama.PROFILE,
-        "context_tokens": llama.CTX,
-        "model_ready": llama.is_healthy(timeout=0.8),
-        "face_ready": getattr(extractor, "face_mesh", None) is not None,
-        "speech_ready": tts_backend is not None,
-        "strict_local": reasoner.strict_local_locked(),
-        "research_configured": reasoner.enabled(),
-    }
-
-
-def _model_build() -> str:
-    """Read optional build metadata off the asyncio event loop."""
-    try:
-        with closing(llama._connect(timeout=0.8)) as conn:
-            conn.request("GET", "/props")
-            response = conn.getresponse()
-            if response.status == 200:
-                props = json.loads(response.read())
-                build = props.get("build_number") or props.get("version")
-                if build:
-                    return f"b{build}"
-    except Exception:
-        # A healthy model may lack a /props endpoint.
-        pass
-    return "online"
 
 
 @app.get("/api/wellness/history")
@@ -898,10 +857,6 @@ async def _run_session(ws: WebSocket):
     async def prime(audio_b64s: list[str]) -> None:
         """Warm the cache for the turn as it stands so far — reads the live
         history and held camera frame, so it must stay in this scope."""
-        # Priming is speculative. Never queue it ahead of a waiting turn or
-        # the next chunk, which already carries this prefix. Keep all real inputs.
-        if not msg_queue.empty() or interrupted.is_set():
-            return
         await prime_cache(history + [
             {"role": "user", "content": user_content(frame_image, audio_b64s)}])
 
@@ -922,16 +877,15 @@ async def _run_session(ws: WebSocket):
             # the oldest turns first, which reads as the model "forgetting".
             # Double headroom because the incoming turn isn't counted yet;
             # drop a quarter (not half) so a rotation is barely noticeable.
-            if mtype not in {"wellness_telemetry", "get_system_status", "ready", "end_session"}:
-                est = estimate_tokens(history)
-                used = max(est, prompt_tokens["last"])
-                if used > llama.CTX - 2 * CONTEXT_HEADROOM:
-                    rotated = rotate_history(history)
-                    if len(rotated) < len(history):
-                        print(f"Context near limit (est {est}, real {prompt_tokens['last']}) "
-                              f"— dropping {len(history) - len(rotated)} oldest messages")
-                        history = rotated
-                        prompt_tokens["last"] = 0  # stale after a rotation
+            est = estimate_tokens(history)
+            used = max(est, prompt_tokens["last"])
+            if used > llama.CTX - 2 * CONTEXT_HEADROOM:
+                rotated = rotate_history(history)
+                if len(rotated) < len(history):
+                    print(f"Context near limit (est {est}, real {prompt_tokens['last']}) "
+                          f"— dropping {len(history) - len(rotated)} oldest messages")
+                    history = rotated
+                    prompt_tokens["last"] = 0  # stale after a rotation
 
             if msg.get("type") == "ready":
                 # The client returned to idle listening: playback finished,
@@ -1008,18 +962,31 @@ async def _run_session(ws: WebSocket):
                 continue
 
             if msg.get("type") == "get_system_status":
-                readiness = await asyncio.to_thread(studio_status)
-                is_llama_up = readiness["model_ready"]
-                model_name = readiness["model_label"]
-                build_info = await asyncio.to_thread(_model_build) if is_llama_up else "offline"
+                is_llama_up = llama.is_healthy(timeout=0.8)
+                model_name = llama.model_label()
+                build_info = "offline"
+                if is_llama_up:
+                    try:
+                        conn = llama._connect(timeout=0.8)
+                        conn.request("GET", "/props")
+                        resp = conn.getresponse()
+                        if resp.status == 200:
+                            props = json.loads(resp.read().decode())
+                            build_num = props.get("build_number") or props.get("version")
+                            build_info = f"b{build_num}" if build_num else "online"
+                        else:
+                            build_info = "online"
+                        conn.close()
+                    except Exception:
+                        build_info = "online"
+                else:
+                    build_info = "offline"
 
                 baseline_data = wellness_service.get_baseline_status() if wellness_service else {"status": "not used", "calibrated": False}
                 await send_json(ws, {
                     "type": "system_status",
                     "model_ready": is_llama_up,
                     "model_label": model_name,
-                    "engine_profile": readiness["engine_profile"],
-                    "context_tokens": readiness["context_tokens"],
                     "build": build_info,
                     "model_name": f"{model_name} ({build_info})",
                     "schema_valid": True,
@@ -1028,9 +995,9 @@ async def _run_session(ws: WebSocket):
                     "baseline_used": bool(baseline_data.get("used", False)),
                     "baseline_mode": baseline_data.get("status", "calibrating (0/60 s)"),
                     "private_on_device": True,
-                    "strict_local": readiness["strict_local"],
-                    "research_opt_in": bool(research_opted_in and not readiness["strict_local"]),
-                    "research_configured": readiness["research_configured"],
+                    "strict_local": reasoner.strict_local_locked(),
+                    "research_opt_in": bool(research_opted_in and not reasoner.strict_local_locked()),
+                    "research_configured": reasoner.enabled()
                 })
                 continue
 

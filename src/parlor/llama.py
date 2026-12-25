@@ -14,8 +14,6 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from parlor import engine
-
 load_dotenv()  # config below is read at import time — .env must apply first
 
 # Google's official QAT quants: q4_0 quality trained-in, faster than
@@ -33,21 +31,15 @@ MODELS = {
 }
 MODEL = os.environ.get("MODEL", "e4b").lower()
 
-PROFILE = engine.profile(engine.MODEL_DIR, os.environ)
-if PROFILE in engine.PAIRS:
-    MODEL = "e4b" if PROFILE == "quality" else "e2b"
-
 PORT = int(os.environ.get("LLAMA_PORT", "8081"))
 URL = os.environ.get("LLAMA_SERVER_URL", "")  # set to use an external server
-CTX = int(os.environ.get("LLAMA_CTX", "4096" if PROFILE in engine.PAIRS else "16384"))
+CTX = int(os.environ.get("LLAMA_CTX", "16384"))
 TEMPERATURE = float(os.environ.get("TEMPERATURE", "0.7"))
 
 _proc: subprocess.Popen | None = None
 
 
 def resolve_model_paths() -> tuple[str, str]:
-    if PROFILE in engine.PAIRS:
-        return engine.files(engine.MODEL_DIR, PROFILE)
     model = os.environ.get("MODEL_PATH", "")
     mmproj = os.environ.get("MMPROJ_PATH", "")
     if model and mmproj:
@@ -68,10 +60,6 @@ def resolve_model_paths() -> tuple[str, str]:
 
 def model_label() -> str:
     """Human-readable model name for the UI."""
-    if PROFILE == "external":
-        return "External llama-server"
-    if PROFILE in engine.PAIRS:
-        return f"Gemma 4 {MODEL.upper()} · {PROFILE.title()}"
     path = os.environ.get("MODEL_PATH", "")
     if path:
         return Path(path).stem
@@ -155,11 +143,10 @@ def is_healthy(timeout: float = 2.0) -> bool:
             return False
     try:
         conn = _connect(timeout=timeout)
-        try:
-            conn.request("GET", "/health")
-            return conn.getresponse().status == 200
-        finally:
-            conn.close()
+        conn.request("GET", "/health")
+        ok = conn.getresponse().status == 200
+        conn.close()
+        return ok
     except Exception:
         return False
 
@@ -176,8 +163,8 @@ def start() -> None:
     print(f"Starting llama-server with {Path(model).name} (ctx={CTX})...")
     # Output goes to DEVNULL — un-silence here when debugging llama itself.
     _proc = subprocess.Popen(
-        cmd + ["-m", model, "--mmproj", mmproj, "--host", "127.0.0.1",
-               "--port", str(PORT), "-c", str(CTX), "-np", "1"] + engine.runtime_flags(PROFILE),
+        cmd + ["-m", model, "--mmproj", mmproj, "-ngl", "99",
+               "--port", str(PORT), "-c", str(CTX), "-np", "1"],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
     deadline = time.time() + 180
@@ -188,7 +175,6 @@ def start() -> None:
             print("[STAGE 7] [LLAMA-SERVER HEALTH OK] llama-server ready.")
             return
         time.sleep(1)
-    stop()
     raise LLAMAServerError("llama-server did not become ready in 180s")
 
 
@@ -227,14 +213,14 @@ def chat_blocking(messages: list, max_tokens: int,
     """Non-streaming request; returns the message content ('' on discard)."""
     try:
         conn = _connect(timeout=300)
-        try:
-            payload = _chat_body(messages, max_tokens, stream=False,
-                                 temperature=temperature, json_schema=json_schema)
-            conn.request("POST", "/v1/chat/completions", json.dumps(payload),
-                         {"Content-Type": "application/json"})
-            data = json.loads(conn.getresponse().read())
-        finally:
-            conn.close()
+        conn.request("POST", "/v1/chat/completions",
+                     json.dumps(_chat_body(messages, max_tokens, stream=False,
+                                           temperature=temperature,
+                                           json_schema=json_schema)),
+                     {"Content-Type": "application/json"})
+        resp = conn.getresponse()
+        data = json.loads(resp.read())
+        conn.close()
         if "error" in data:
             raise LLAMAServerError(f"llama-server: {data['error']}")
         msg = data["choices"][0]["message"]

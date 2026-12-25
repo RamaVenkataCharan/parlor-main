@@ -5,33 +5,37 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Parlor: On-Device Emotional Wellness Assistant</title>
-  <link rel="stylesheet" href="/static/style.css?v=studio-2">
-  <link rel="stylesheet" href="/static/live-studio.css">
-  <link rel="icon" href="/static/parlor-mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css?v=20261205r4">
+  <link rel="icon"
+    href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌿</text></svg>">
 </head>
 
 <body>
 
   <header>
-    <a class="logo" href="/studio" aria-label="Parlor signal studio">
-      <img src="/static/parlor-mark.svg" alt="" width="33" height="33">
-      <div class="logo-copy"><h1>Parlor</h1></div>
-    </a>
+    <div class="logo">
+      <div class="logo-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" width="20" height="20">
+          <rect width="24" height="24" rx="6" fill="url(#logoGlow)" />
+          <path
+            d="M12 4.5c-4.14 0-7.5 3.36-7.5 7.5 0 2.8 1.54 5.25 3.82 6.51.35.19.68.08.79-.24l.43-1.28c.11-.32-.01-.64-.29-.83A5.4 5.4 0 0 1 6.5 12c0-3.03 2.47-5.5 5.5-5.5s5.5 2.47 5.5 5.5c0 1.62-.7 3.08-1.82 4.09-.27.24-.35.61-.2.94l.46 1.05c.14.33.53.47.85.31A7.48 7.48 0 0 0 19.5 12c0-4.14-3.36-7.5-7.5-7.5z"
+            fill="#ffffff" fill-opacity="0.95" />
+          <defs>
+            <linearGradient id="logoGlow" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#6366f1" />
+              <stop offset="1" stop-color="#3b82f6" />
+            </linearGradient>
+          </defs>
+        </svg>
+      </div>
+      <div class="logo-copy">
+        <h1>Parlor</h1>
+        <span class="brand-caption">On-Device Emotional Wellness Assistant</span>
+      </div>
+    </div>
 
     <!-- Segmented View Switcher -->
     <nav class="view-nav" role="tablist" aria-label="Interface Mode">
-      <a class="studio-tab" href="/studio">
-        <svg class="view-pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.7">
-          <path d="M12 2 3 7v10l9 5 9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5" />
-        </svg>Studio
-      </a>
-      <button id="viewDiagnosticsBtn" class="view-pill active" role="tab" aria-selected="true"
-        aria-controls="diagnosticsRail" type="button">
-        <svg class="view-pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
-        </svg>
-        <span>Diagnostics</span>
-      </button>
       <button id="viewWellnessBtn" class="view-pill" role="tab" aria-selected="false" aria-controls="wellnessRail"
         type="button">
         <svg class="view-pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -40,6 +44,13 @@
             d="M12 6a6 6 0 0 0-6 6c0 2.22 1.21 4.16 3 5.2V14a3 3 0 0 1 6 0v3.2c1.79-1.04 3-2.98 3-5.2a6 6 0 0 0-6-6z" />
         </svg>
         <span>Wellness</span>
+      </button>
+      <button id="viewDiagnosticsBtn" class="view-pill active" role="tab" aria-selected="true"
+        aria-controls="diagnosticsRail" type="button">
+        <svg class="view-pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+        </svg>
+        <span>Diagnostics</span>
       </button>
     </nav>
 
@@ -601,10 +612,6 @@
 
     <div class="page-head-row">
       <h2 id="pageMainHeading" class="page-title">Live diagnostics</h2>
-      <div class="live-modes" role="group" aria-label="Preview">
-        <button id="cameraView" type="button" aria-pressed="true">Camera</button>
-        <button id="modelView" type="button" aria-pressed="false">3D avatar</button>
-      </div>
       <span class="on-device-pill"
         title="Facial, vocal, and wellness reasoning run locally. External research mode is blocked in strict-local builds and otherwise off by default.">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15">
@@ -645,11 +652,6 @@
           <video id="video" autoplay muted playsinline></video>
           <canvas id="landmarkOverlay" class="landmark-overlay" aria-hidden="true"></canvas>
 
-          <div id="avatarStage" hidden>
-            <canvas id="liveAvatar" aria-label="Facial movement model"></canvas>
-            <span id="avatarCaption">Reference model</span>
-          </div>
-
           <!-- Bottom Overlay Detection & FPS Bar -->
           <div class="camera-bottom-bar">
             <div class="cam-detect-status">
@@ -661,6 +663,12 @@
 
           <!-- Graceful Placeholder States (loading, camera off, permission denied, session ended) -->
           <div id="cameraPlaceholder" class="camera-placeholder" hidden>
+            <div class="placeholder-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="38" height="38">
+                <path d="M23 7l-7 5 7 5V7z" />
+                <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
+              </svg>
+            </div>
             <div id="placeholderTitle" class="placeholder-title">Webcam Monitoring</div>
             <div id="placeholderSubtext" class="placeholder-subtext">Start a private session to read facial movement and
               voice cues. Pause the camera whenever you like.</div>
@@ -901,11 +909,6 @@
             </div>
           </div>
 
-          <div class="speed-strip" aria-label="Most recent conversation turn">
-            <div>First token <output id="turnToken">—</output></div>
-            <div>First audio <output id="turnAudio">—</output></div>
-            <div>Generation <output id="turnTotal">—</output></div>
-          </div>
           <ul class="verification-list compact-verify">
             <li id="baselineListItem">
               <span id="baselineCheckIcon" class="check-icon neutral">⚪</span>
@@ -987,16 +990,16 @@
           <div class="diag-card-head compact-head">
             <div>
               <div class="rail-eyebrow">SESSION TRAJECTORY</div>
-              <h3 id="historyHeading">Recent assessments</h3>
+              <h3 id="historyHeading">60-Min Trend</h3>
             </div>
             <span class="local-chip"><i></i> 100% LOCAL</span>
           </div>
           <div class="history-canvas-wrap">
-            <canvas id="wellnessHistoryCanvas" aria-label="Recent tiers. Gray dots mark missing assessments." width="320" height="68"></canvas>
+            <canvas id="wellnessHistoryCanvas" width="320" height="68"></canvas>
           </div>
           <div class="history-meta">
             <span id="wellnessHistorySummary">Trajectory: —</span>
-            <span class="history-window">Last 45 readings</span>
+            <span class="history-window">Past 60 mins</span>
           </div>
         </section>
 
@@ -1094,9 +1097,10 @@
 
   </main>
 
-  <script src="/static/mesh_topology.js?v=studio-2"></script>
-  <script src="/static/app.js?v=studio-2"></script>
-  <script type="module" src="/static/live-avatar.js"></script>
+  <script src="/static/vendor/ort.min.js"></script>
+  <script src="/static/vendor/bundle.min.js"></script>
+  <script src="/static/mesh_topology.js?v=20261205r4"></script>
+  <script src="/static/app.js?v=20261205r4"></script>
 </body>
 
 </html>

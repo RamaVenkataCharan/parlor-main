@@ -391,6 +391,7 @@ function updateCameraFpsUI() {
 }
 
 function clearFaceMetrics() {
+  window.dispatchEvent(new Event('parlor:tracking-lost'));
   lastFaceSnapshotAt = 0;
   lastFaceDetectionState = null;
   latestMeshPoints = null;
@@ -473,6 +474,7 @@ function updateFaceMetrics(face, simulated = false) {
   const prevState = lastFaceDetectionState;
   lastFaceSnapshotAt = now;
   lastFaceDetectionState = 'face';
+  window.dispatchEvent(new CustomEvent('parlor:tracking', {detail: {face, simulated: isSim}}));
 
   // Always update the live landmark mesh canvas at smooth frame rate (decoupled from 4Hz DOM throttle)
   if (face.mesh_points && Array.isArray(face.mesh_points)) {
@@ -698,12 +700,15 @@ function updateVocalMetrics(vocal, simulated = false) {
     liveBadge.innerHTML = `<span class="badge-dot"></span> ${isMuted ? 'Muted' : (isLive ? 'On' : 'Idle')}`;
   }
 
-  // Mic & VAD status pills
+  updateAudioPills();
+}
+
+function updateAudioPills() {
   const micPill = $('micPill');
   const vadPill = $('vadPill');
   if (micPill) {
     const isLive = Boolean(mediaStream && mediaStream.getAudioTracks().some(t => t.readyState === 'live' && t.enabled && !t.muted));
-    micPill.innerHTML = `<span class="pill-dot"></span> ${isLive ? 'Mic (on)' : (sessionEnded ? 'Mic (off)' : 'Mic (muted)')}`;
+    micPill.innerHTML = `<span class="pill-dot"></span> ${isLive ? 'Mic (on)' : (sessionEnded || !mediaStream?.getAudioTracks().length ? 'Mic (off)' : 'Mic (muted)')}`;
     micPill.className = isLive ? 'indicator-pill on' : 'indicator-pill off';
   }
   if (vadPill) {
@@ -811,12 +816,8 @@ function updateDiagnostics() {
     }
   }
 
-  const micPill = $('micPill');
-  if (micPill) {
-    const isLive = Boolean(mediaStream && mediaStream.getAudioTracks().some(t => t.readyState === 'live' && t.enabled && !t.muted));
-    micPill.innerHTML = `<span class="pill-dot"></span> ${isLive ? 'Mic (on)' : (sessionEnded ? 'Mic (off)' : 'Mic (muted)')}`;
-    micPill.className = isLive ? 'indicator-pill on' : 'indicator-pill off';
-  }
+  updateAudioPills();
+  if (micBtn) micBtn.title = micBtn.getAttribute("aria-pressed") === "true" ? "Mute microphone" : "Enable microphone";
 
   if (diagVad) {
     if (myvad) {
@@ -1041,6 +1042,7 @@ function initWaveformCanvas() {
   waveformCtx.scale(dpr, dpr);
 }
 
+let frequencyData;
 function drawWaveform() {
   if (!waveformCanvas || !waveformCtx) return;
   const { width: w, height: h } = waveformCanvas.getBoundingClientRect();
@@ -1065,7 +1067,10 @@ function drawWaveform() {
 
   let dataArray = null;
   if (analyser && state !== 'muted' && !sessionEnded) {
-    dataArray = new Uint8Array(analyser.frequencyBinCount);
+    if (frequencyData?.length !== analyser.frequencyBinCount) {
+      frequencyData = new Uint8Array(analyser.frequencyBinCount);
+    }
+    dataArray = frequencyData;
     analyser.getByteFrequencyData(dataArray);
   }
   if (demoModeActive) {
@@ -1133,9 +1138,16 @@ function setState(newState) {
 
   stateDot.className = `dot ${newState}`;
   const labels = { loading: 'Loading...', listening: 'Listening', processing: 'Thinking...', speaking: 'Speaking', muted: 'Mic Muted (Check device)' };
-  stateText.textContent = labels[newState] || newState;
+  const microphone = mediaStream?.getAudioTracks()[0];
+  const micOff = !microphone || microphone.readyState !== 'live';
+  if (sessionEnded) stateText.textContent = 'Session ended';
+  else if (newState === 'listening' && (micOff || checkAudioTrackMuteState() || !myvad)) {
+    stateText.textContent = micOff ? 'Mic off' : checkAudioTrackMuteState() ? 'Mic muted' : 'Voice detection off';
+    stateDot.className = 'dot muted';
+  } else stateText.textContent = newState === 'muted' && micOff ? 'Mic off' : labels[newState] || newState;
 
-  viewportWrap.className = `viewport-wrap ${newState}`;
+  viewportWrap.classList.remove(...Object.keys(labels));
+  viewportWrap.classList.add(newState);
 
   // Reset inline styles from speaking glow
   if (newState !== 'speaking') {
@@ -1212,9 +1224,7 @@ function goProcessing() { setState('processing'); setStatus('processing', 'Proce
 function wsOpen() { return ws && ws.readyState === WebSocket.OPEN; }
 
 function wsSend(payload) {
-  if (payload.type !== 'speech_chunk') {
-    console.log('[STAGE 1] [WS SEND]', payload.type || (payload.audio ? 'audio_turn' : 'payload'), 'payload size:', JSON.stringify(payload).length);
-  }
+  // Serialize each media payload only once.
   if (wsOpen()) ws.send(JSON.stringify(payload));
 }
 
@@ -1240,7 +1250,7 @@ function connect() {
     reconnectAttempts = 0;
     setStatus('connected', 'Connected');
     wsSend({ type: 'get_system_status' });
-    if (state !== 'loading') setState('listening');
+    if (!sessionEnded && state !== 'loading' && state !== 'muted') setState('listening');
     updateDiagnostics();
     // Dismiss any stale reconnection warning toasts
     if (toastContainer) {
@@ -1284,7 +1294,6 @@ function connect() {
       if (modelReadyVal) modelReadyVal.textContent = 'Model unavailable';
       updateDiagnostics();
       showToast('Server initialization failed: llama-server or model unavailable. Check server console and .env configuration.', 'error', 0);
-      showModelUnavailableMessage('The assistant engine (llama-server) or quantized model weights failed to initialize. Please check server configuration.');
       console.warn('[SERVER INIT ERROR] Connection closed (code 1011): server model load failed.');
       return; // Stop retrying on fatal server configuration failure
     }
@@ -1313,10 +1322,10 @@ function connect() {
   };
   ws.onmessage = ({ data }) => {
     const msg = JSON.parse(data);
-    window.__wsReceivedMessages = window.__wsReceivedMessages || [];
-    window.__wsReceivedMessages.push(msg);
-    if (msg.type !== 'audio_chunk') {
-      console.log('[WS RECV]', msg.type, msg);
+    // Keep the test harness replies only. Audio and tracking frames are transient.
+    if (msg.type === 'test_wellness_cycle_result') {
+      window.__wsReceivedMessages ??= [];
+      window.__wsReceivedMessages.push(msg);
     }
     if (msg.type === 'error') {
       console.error('[SERVER ERROR]', msg.message);
@@ -1448,6 +1457,7 @@ function connect() {
       }
       const t = msg.timings || {};
       lastTurnTimings = t;
+      showTurnMetrics(t);
       if (t.llm_time) {
         setAssistantMeta(t);
       }
@@ -1855,6 +1865,7 @@ let currentCameraState = 'off';
 function setCameraState(newState, detail = '') {
   cameraState = newState;
   currentCameraState = newState;
+  viewportWrap.dataset.camera = newState;
   cameraEnabled = (newState === 'live');
   const placeholder = $('cameraPlaceholder');
   const placeholderTitle = $('placeholderTitle');
@@ -1929,12 +1940,12 @@ function setCameraState(newState, detail = '') {
       if (liveBadge) liveBadge.className = 'video-overlay-badge error';
       if (liveText) liveText.textContent = 'ACCESS DENIED';
       if (placeholderTitle) placeholderTitle.textContent = 'Camera Permission Denied';
-      if (placeholderSubtext) placeholderSubtext.innerHTML = 'Webcam access was blocked by your browser.<br><span class="placeholder-action">Click the camera or lock icon in your browser address bar, set Camera to "Allow", and reload.</span>';
+      if (placeholderSubtext) placeholderSubtext.innerHTML = 'Allow camera access in your browser’s site settings, then reload this page.';
     } else if (newState === 'busy') {
       if (liveBadge) liveBadge.className = 'video-overlay-badge error';
       if (liveText) liveText.textContent = 'CAMERA BUSY';
       if (placeholderTitle) placeholderTitle.textContent = 'Camera Device In Use';
-      if (placeholderSubtext) placeholderSubtext.innerHTML = 'Another application (Zoom, Teams, Meet) or browser tab is holding the webcam.<br><span class="placeholder-action">Close other camera applications and click <button id="btnPlaceholderRetry" class="btn-placeholder-action">Retry Camera</button></span>';
+      if (placeholderSubtext) placeholderSubtext.innerHTML = 'Close other apps using your camera.<br><span class="placeholder-action"><button id="btnPlaceholderRetry" class="btn-placeholder-action">Retry Camera</button></span>';
     } else if (newState === 'no_device') {
       if (liveBadge) liveBadge.className = 'video-overlay-badge error';
       if (liveText) liveText.textContent = 'NO WEBCAM';
@@ -1949,7 +1960,7 @@ function setCameraState(newState, detail = '') {
       if (liveBadge) liveBadge.className = 'video-overlay-badge error';
       if (liveText) liveText.textContent = 'CAMERA ERROR';
       if (placeholderTitle) placeholderTitle.textContent = 'Webcam Error';
-      if (placeholderSubtext) placeholderSubtext.innerHTML = `Unable to start webcam (${detail || 'error'}).<br><button id="btnPlaceholderRetry" class="btn-placeholder-action">Retry Camera</button>`;
+      if (placeholderSubtext) placeholderSubtext.innerHTML = 'Unable to start the webcam.<br><button id="btnPlaceholderRetry" class="btn-placeholder-action">Retry Camera</button>';
     }
 
     const btnStart = $('btnPlaceholderStart');
@@ -1999,12 +2010,32 @@ function verifyCameraLiveState() {
   setCameraState('live');
 }
 
+let vadScripts;
+function loadVadScripts() {
+  if (window.vad?.MicVAD) return Promise.resolve();
+  if (!vadScripts) {
+    const load = src => new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = src;
+      script.onload = resolve;
+      script.onerror = () => { script.remove(); reject(new Error('Failed loading ' + src)); };
+      document.head.appendChild(script);
+    });
+    vadScripts = (window.ort ? Promise.resolve() : load('/static/vendor/ort.min.js'))
+      .then(() => load('/static/vendor/bundle.min.js'))
+      .catch(error => { vadScripts = null; throw error; });
+  }
+  return vadScripts;
+}
+
 async function initVadIfNeeded() {
   if (myvad || !mediaStream || !mediaStream.getAudioTracks().length) return;
-  if (typeof vad === 'undefined' || !vad.MicVAD) return;
+  const track = mediaStream.getAudioTracks()[0];
   try {
-    myvad = await vad.MicVAD.new({
-      getStream: async () => new MediaStream(mediaStream.getAudioTracks()),
+    await loadVadScripts();
+    if (myvad || sessionEnded || track.readyState !== 'live') return;
+    const instance = await vad.MicVAD.new({
+      getStream: async () => new MediaStream([track]),
       positiveSpeechThreshold: 0.5,
       negativeSpeechThreshold: 0.25,
       redemptionMs: 300,
@@ -2022,7 +2053,16 @@ async function initVadIfNeeded() {
       onnxWASMBasePath: "/static/vendor/",
       baseAssetPath: "/static/vendor/",
     });
-    myvad.start();
+    if (myvad || sessionEnded || track.readyState !== 'live') {
+      instance.destroy?.();
+      return;
+    }
+    await instance.start();
+    if (sessionEnded || track.readyState !== 'live' || myvad) {
+      instance.destroy?.();
+      return;
+    }
+    myvad = instance;
     updateDiagnostics();
   } catch (e) {
     console.error('VAD init failed:', e);
@@ -2045,16 +2085,24 @@ function attachMicVisualizer() {
   }
 }
 
-async function startCamera(requestAudioToo = true) {
+let cameraRequest = 0;
+async function startCamera() {
+  const request = ++cameraRequest;
+  const cancelled = () => sessionEnded || cameraRequest !== request;
   sessionEnded = false;
   setCameraState('requesting');
   const existingAudioTracks = mediaStream ? mediaStream.getAudioTracks().filter(t => t.readyState === 'live') : [];
-  const needAudio = requestAudioToo || existingAudioTracks.length === 0;
+  const needAudio = existingAudioTracks.length === 0;
   try {
     const newStream = await navigator.mediaDevices.getUserMedia({
       video: VIDEO_CONSTRAINTS,
       audio: needAudio ? AUDIO_CONSTRAINTS : false,
     });
+    if (cancelled()) {
+      newStream.getTracks().forEach(t => t.stop());
+      return;
+    }
+    mediaStream?.getVideoTracks().forEach(t => t.stop());
     if (!needAudio && existingAudioTracks.length) {
       mediaStream = new MediaStream([...newStream.getVideoTracks(), ...existingAudioTracks]);
     } else {
@@ -2082,10 +2130,12 @@ async function startCamera(requestAudioToo = true) {
     try {
       await video.play();
     } catch (playErr) {
+      if (cancelled()) return;
       console.warn('[CAMERA] Autoplay blocked:', playErr);
       setCameraState('blocked_autoplay');
     }
 
+    if (cancelled()) return;
     if (video.readyState >= HTMLMediaElement.HAVE_METADATA && video.videoWidth > 0 && !video.paused) {
       initLandmarkCanvas();
       setCameraState('live');
@@ -2094,17 +2144,19 @@ async function startCamera(requestAudioToo = true) {
         initLandmarkCanvas();
       };
       video.onloadeddata = () => {
+        if (cancelled()) return;
         initLandmarkCanvas();
         if (!video.paused && video.videoWidth > 0) setCameraState('live');
       };
       setTimeout(() => {
-        if (video && video.videoWidth > 0 && !video.paused) {
+        if (!cancelled() && video && video.videoWidth > 0 && !video.paused) {
           initLandmarkCanvas();
           setCameraState('live');
         }
       }, 350);
     }
   } catch (e) {
+    if (cancelled()) return;
     console.warn('Video+audio getUserMedia failed:', e.name, e.message);
     const errName = e.name || '';
     if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
@@ -2119,9 +2171,15 @@ async function startCamera(requestAudioToo = true) {
 
     if (needAudio) {
       try {
-        mediaStream = await navigator.mediaDevices.getUserMedia({ audio: AUDIO_CONSTRAINTS });
+        const audioStream = await navigator.mediaDevices.getUserMedia({ audio: AUDIO_CONSTRAINTS });
+        if (cancelled()) {
+          audioStream.getTracks().forEach(t => t.stop());
+          return;
+        }
+        mediaStream = audioStream;
         showToast('Camera unavailable — continuing in audio-only mode', 'warning', 6000);
       } catch (audioErr) {
+        if (cancelled()) return;
         console.error('Audio-only getUserMedia failed:', audioErr.message);
         setStatus('disconnected', 'Mic Access Denied');
         setState('muted');
@@ -2138,6 +2196,7 @@ async function startCamera(requestAudioToo = true) {
     setupAudioTrackListeners(track);
     attachMicVisualizer();
     await initVadIfNeeded();
+    if (cancelled()) return;
     if (checkAudioTrackMuteState()) {
       updateMicMuteUI(true);
     } else if (state === 'loading' || state === 'muted') {
@@ -2600,6 +2659,7 @@ $('modeStop').addEventListener('click', () => {
 
 cameraToggle.addEventListener('click', () => {
   if (cameraState !== 'off') {
+    cameraRequest++;
     if (mediaStream) {
       mediaStream.getVideoTracks().forEach(t => {
         t.enabled = false;
@@ -2608,12 +2668,24 @@ cameraToggle.addEventListener('click', () => {
     }
     setCameraState('off', 'user paused camera');
   } else {
-    startCamera(false);
+    startCamera();
   }
 });
 
+function showTurnMetrics(timing) {
+  for (const [id, key] of [["turnToken","prefill_s"], ["turnAudio","ttfa_s"], ["turnTotal","llm_time"]]) {
+    const seconds = timing[key];
+    const el = $(id);
+    if (el) el.textContent = Number.isFinite(seconds) && seconds >= 0
+      ? (seconds < 1 ? Math.round(seconds * 1000) + " ms" : seconds.toFixed(2) + " s") : "—";
+  }
+}
+
 function endSession() {
+  showTurnMetrics({});
+  cameraRequest++;
   sessionEnded = true;
+  window.dispatchEvent(new Event('parlor:ended'));
   clearFlushTimer();
   speechActive = false;
   serverHoldingAudio = false;
@@ -2689,6 +2761,7 @@ function setViewTab(tab) {
   }
   if (diagnosticsRail) diagnosticsRail.hidden = !isDiag;
   if (wellnessRail) wellnessRail.hidden = isDiag;
+  if (!isDiag) requestAnimationFrame(drawWellnessHistoryChart);
   if (pageMainHeading) {
     pageMainHeading.textContent = isDiag ? 'Live diagnostics' : 'Affective wellness';
   }
@@ -2722,7 +2795,7 @@ function bindQuickControls() {
     micBtn.addEventListener('click', async () => {
       const tracks = mediaStream ? mediaStream.getAudioTracks().filter(t => t.readyState === 'live') : [];
       if (!tracks.length) {
-        await startCamera(true);
+        await startCamera();
         return;
       }
       const willEnable = !tracks[0].enabled;
@@ -2807,25 +2880,7 @@ function initPrivacyObserver() {
               url.hostname === window.location.hostname;
             if (!isLocal) {
               nonLocalRequestCount++;
-              const rToggle = $('researchOptInToggle');
-      if (rToggle && (msg.strict_local !== undefined || msg.research_configured !== undefined)) {
-        const strictLocked = Boolean(msg.strict_local);
-        const configured = msg.research_configured !== false;
-        rToggle.checked = strictLocked ? false : Boolean(msg.research_opt_in && configured);
-        rToggle.disabled = strictLocked || !configured;
-        const row = rToggle.closest('.diag-row') || rToggle.parentElement;
-        const sublabel = row && row.querySelector('.diag-sublabel');
-        if (sublabel) {
-          if (strictLocked) {
-            sublabel.textContent = 'Strict local-only lock active — external research blocked';
-          } else if (!configured) {
-            sublabel.textContent = 'No API key configured — research mode unavailable';
-          } else {
-            sublabel.textContent = 'Sends spoken queries to external API for live web answers (Off by default)';
-          }
-        }
-      }
-      updatePrivacyBadge();
+              updatePrivacyBadge();
             }
           } catch (_) { }
         }
@@ -2910,6 +2965,7 @@ async function init() {
   }
 
   bindViewSwitcher();
+  if (new URLSearchParams(location.search).get('view') === 'wellness') setViewTab('wellness');
   bindQuickControls();
   bindDiagnosticsControls();
   bindWellnessControls();
@@ -2931,8 +2987,8 @@ async function init() {
 
   connect(); // Establish WebSocket connection immediately — do not wait for camera permission
   bindDiagnosticsControls();
-  await startCamera(true);
-  await initVadIfNeeded();
+  await startCamera();
+  if (sessionEnded) return;
 
   // Init audio context on first user gesture for mic visualizer
   const initAudio = () => {
@@ -3251,8 +3307,14 @@ function drawWellnessHistoryChart() {
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
-  const w = canvas.width || 320;
-  const h = canvas.height || 68;
+  const w = canvas.clientWidth || 320;
+  const h = canvas.clientHeight || 68;
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  if (canvas.width !== Math.round(w*dpr) || canvas.height !== Math.round(h*dpr)) {
+    canvas.width = Math.round(w*dpr);
+    canvas.height = Math.round(h*dpr);
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
 
   // Subtle horizontal guide lines for Tiers 0, 1, 2
@@ -3267,22 +3329,30 @@ function drawWellnessHistoryChart() {
   }
 
   const pts = wellnessAssessmentHistory.slice(-45);
-  if (!pts.length) return;
-  ctx.strokeStyle = '#34D399';
+  if (!pts.length) {
+    ctx.fillStyle = '#bbbaca';
+    ctx.textAlign = 'center';
+    ctx.font = '13px Segoe UI, sans-serif';
+    ctx.fillText('Waiting for the first assessment', w/2, h/2 + 4);
+    return;
+  }
+  const positions = pts.map((pt, i) => ({
+    x: pts.length === 1 ? w / 2 : i / (pts.length - 1) * (w - 16) + 8,
+    y: pt.tier < 0 ? h - 6 : h * (.78 - .28 * Math.min(2, pt.tier)),
+    tier: pt.tier
+  }));
+  // An unavailable assessment is a gap, never a low reading.
+  ctx.strokeStyle = '#87d3cd';
   ctx.lineWidth = 2;
   ctx.beginPath();
-  pts.forEach((pt, idx) => {
-    const x = pts.length === 1 ? w * 0.5 : (idx / (pts.length - 1)) * (w - 16) + 8;
-    const clampedTier = pt.tier < 0 ? 0.2 : Math.max(0, Math.min(2, pt.tier));
-    const y = h * 0.78 - (clampedTier / 2) * (h * 0.56);
-    if (idx === 0) ctx.moveTo(x, y);
+  positions.forEach(({x, y, tier}, i) => {
+    if (tier < 0) return;
+    if (!i || positions[i-1].tier < 0) ctx.moveTo(x, y);
     else ctx.lineTo(x, y);
   });
   ctx.stroke();
-  pts.forEach((pt, idx) => {
-    const x = pts.length === 1 ? w * 0.5 : (idx / (pts.length - 1)) * (w - 16) + 8;
-    const clampedTier = pt.tier < 0 ? 0.2 : Math.max(0, Math.min(2, pt.tier));
-    const y = h * 0.78 - (clampedTier / 2) * (h * 0.56);
+  positions.forEach(pt => {
+    const {x, y} = pt;
     ctx.fillStyle = pt.tier === 2 ? '#F43F5E' : (pt.tier === 1 ? '#F59E0B' : (pt.tier < 0 ? '#93A0B8' : '#34D399'));
     ctx.beginPath();
     ctx.arc(x, y, 2.5, 0, Math.PI * 2);
@@ -3517,6 +3587,7 @@ function setStudyMode(enabled) {
 
 function setStudyBlinded(blinded) {
   window.studySessionActive = Boolean(blinded);
+  window.dispatchEvent(new Event('parlor:tracking-lost'));
   const overlay = document.getElementById('studyBlindedOverlay');
   if (overlay) overlay.hidden = !blinded;
 

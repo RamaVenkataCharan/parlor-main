@@ -34,7 +34,7 @@ Write-Host "====================================================================
 Write-Host "               PARLOR -- DESKTOP APPLICATION LAUNCHER                      " -ForegroundColor Cyan
 Write-Host "===========================================================================" -ForegroundColor Cyan
 Write-Host "Project Root : $ProjectRoot"
-Write-Host "App URL      : http://localhost:8000/studio"
+Write-Host "App URL      : http://localhost:8000"
 Write-Host "Inference URL: http://127.0.0.1:8081/health"
 Write-Host "WebSocket URL: ws://127.0.0.1:8000/ws"
 Write-Host "Timeout      : $TimeoutSec seconds (poll every $PollIntervalSec s)"
@@ -97,9 +97,9 @@ $isWsRunning    = if ($isAppRunning) { Test-WsHandshake "ws://127.0.0.1:8000/ws"
 
 if ($isAppRunning -and $isLlamaRunning -and $isWsRunning) {
     Write-Host "[ALREADY RUNNING] Parlor backend, llama-server, and WebSocket endpoint are active." -ForegroundColor Green
-    Write-Host "No second instance needed. Opening browser at http://localhost:8000/studio..." -ForegroundColor Cyan
+    Write-Host "No second instance needed. Opening browser at http://localhost:8000..." -ForegroundColor Cyan
     if (-not $NoBrowser) {
-        Start-Process "http://localhost:8000/studio"
+        Start-Process "http://localhost:8000"
     }
     Start-Sleep -Seconds 1
     Exit 0
@@ -185,9 +185,9 @@ $startTime.Stop()
 if ($ready) {
     Write-Host "---------------------------------------------------------------------------"
     Write-Host "[SUCCESS] Parlor is fully operational in $($startTime.Elapsed.TotalSeconds.ToString('F1')) seconds!" -ForegroundColor Green
-    Write-Host "Opening application at http://localhost:8000/studio..." -ForegroundColor Cyan
+    Write-Host "Opening application at http://localhost:8000..." -ForegroundColor Cyan
     if (-not $NoBrowser) {
-        Start-Process "http://localhost:8000/studio"
+        Start-Process "http://localhost:8000"
     }
     Start-Sleep -Seconds 2
     Exit 0

@@ -12,7 +12,7 @@
 [![Host RAM](https://img.shields.io/badge/Host%20RAM-2.42%20GB%20Working%20Set-blue.svg)](evidence/ram_working_set.txt)
 [![Storage Rate](https://img.shields.io/badge/Storage%20Growth-132%20KB%2Fhr-teal.svg)](evidence/storage_growth_rate.txt)
 [![Network Isolation](https://img.shields.io/badge/Network%20Telemetry-0.00%20KB%20(Strictly%20Local)-success.svg)](evidence/netstat_outbound.txt)
-[![Python Version](https://img.shields.io/badge/python-3.12%2B-blue.svg)](pyproject.toml)
+[![Python Version](https://img.shields.io/badge/python-3.12%2B-blue.svg)](pyproject.toml)     
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
  
 <p align="center">

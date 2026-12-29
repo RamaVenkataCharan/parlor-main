@@ -16,7 +16,7 @@
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
  
 <p align="center">
-  <b>Zero Cloud. Zero Wearables. 100% On-Device Edge Intelligence.</b><br>
+  <b>Zero Cloud. Zero Wearables. 100% On-Device Edge Intelligence.</b><br>                            
   Continuous, passive affective burnout mitigation paired with a responsive spoken dialogue assistant.
 </p>
 
